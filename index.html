@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>수강 추천 도우미 (S-CURT 프로토타입)</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>수강 추천 도우미</h1>
+    <p>글로벌비즈니스대학 · S-CURT 프로토타입</p>
+  </div>
+</header>
+
+<div class="wrap">
+  <div id="banner-sample" class="banner warn" hidden>
+    현재 화면의 과목·시간표에는 <b>가상 예시 데이터</b>가 섞여 있습니다. 실제 교육과정 데이터를 <code>data/</code> 폴더에 넣으면 실제 결과가 나옵니다.
+  </div>
+  <div id="load-error" class="banner error" hidden></div>
+  <div id="data-warn" class="banner warn" hidden></div>
+
+  <div class="app">
+    <!-- 왼쪽: 내 정보, 이수 과목, 장바구니, 졸업요건 -->
+    <aside class="side">
+      <section class="card">
+        <h2>내 정보</h2>
+        <div class="fields">
+          <label>학과·전공<select id="program"></select></label>
+          <label>입학연도<select id="admYear"></select></label>
+          <label>현재 학년
+            <select id="grade">
+              <option value="1">1학년</option><option value="2">2학년</option>
+              <option value="3">3학년</option><option value="4">4학년</option>
+            </select>
+          </label>
+          <label>목표 학점
+            <span class="stepper">
+              <button type="button" id="target-minus" aria-label="목표 학점 줄이기">−</button>
+              <input id="target" type="number" min="1" max="24" value="15" inputmode="numeric">
+              <button type="button" id="target-plus" aria-label="목표 학점 늘리기">+</button>
+            </span>
+          </label>
+          <label class="wide">수강 학기<select id="term"></select></label>
+        </div>
+        <p class="hint">학번·성적은 받지 않습니다. 입력값은 이 브라우저 안에서만 쓰이며 서버로 전송되지 않습니다.</p>
+      </section>
+
+      <section class="card">
+        <details id="done-box">
+          <summary><h2>이미 들은 과목 <small id="done-count"></small></h2></summary>
+          <input id="done-q" class="search" type="search" placeholder="과목명·코드 검색" aria-label="이수 과목 검색">
+          <div id="completed"></div>
+        </details>
+      </section>
+
+      <section class="card">
+        <h2>장바구니 <small id="cart-count"></small></h2>
+        <p class="hint">담아 둔 과목은 추천 점수가 올라가고, 시간표에 넣을 수 있으면 먼저 넣습니다.</p>
+        <ul id="cart-list" class="cart-list"></ul>
+      </section>
+
+      <section class="card" id="grad-box" hidden>
+        <h2>졸업요건 현황</h2>
+        <div id="grad-list"></div>
+        <p class="hint">이수 학점은 체크한 과목 중 이 데이터에 있는 과목만 합산한 값입니다. 빨간 숫자는 지금 보고 있는 시간표를 수강했을 때 늘어나는 학점입니다.</p>
+      </section>
+    </aside>
+
+    <!-- 가운데: 시간표 -->
+    <main class="center">
+      <section class="card tt-card">
+        <div class="tt-title"><h2 id="tt-title">시간표</h2><small id="tt-asof"></small></div>
+        <div class="tt-top">
+          <div id="tt-tabs" class="tabs" role="tablist" aria-label="시간표 안"></div>
+          <div class="meter" aria-live="polite">
+            <div class="meter-bar"><span id="meter-fill"></span></div>
+            <b id="meter-text"></b>
+          </div>
+        </div>
+        <div class="tt-tools">
+          <button type="button" id="paint-toggle" class="chip on" aria-pressed="true">제외 시간 칠하기</button>
+          <button type="button" id="clear-blocked" class="chip">제외 시간 모두 지우기</button>
+          <button type="button" id="clear-pins" class="chip">고정 모두 풀기</button>
+          <span class="tt-help">빈 칸을 드래그하면 그 시간을 1시간 단위로 뺍니다 · 요일 이름을 누르면 하루 전체를 뺍니다 · 과목 블록을 누르면 고정, ×는 이 과목 빼기</span>
+        </div>
+
+        <div class="tt" id="tt">
+          <div class="tt-head">
+            <div class="corner"></div>
+            <div id="tt-days" class="days"></div>
+          </div>
+          <div class="tt-body">
+            <div id="tt-times" class="times"></div>
+            <div id="tt-cols" class="cols"></div>
+          </div>
+        </div>
+        <div id="tt-notes" class="tt-notes" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <!-- 오른쪽: 수강 가능 과목 -->
+    <section class="card cands">
+      <div class="cands-head">
+        <h2>수강 가능 과목 <small id="cand-count"></small></h2>
+        <input id="cand-q" class="search" type="search" placeholder="과목명·코드 검색" aria-label="후보 과목 검색">
+        <div id="cand-filters" class="filters"></div>
+        <p class="hint">과목에 마우스를 올리거나 눌러 보면 시간표에 가능한 시간이 점선으로 나타납니다. 점선 블록을 누르면 그 분반으로 직접 넣습니다.</p>
+      </div>
+      <ul id="cand-list" class="cand-list"></ul>
+    </section>
+  </div>
+
+  <p class="disclaimer">
+    본 결과는 수강신청과 졸업사정을 최종 확정하는 자료가 아니며, 학과의 공식 안내를 함께 확인해야 합니다.
+    <button type="button" id="reset-all" class="link">저장된 내 설정 지우기</button>
+  </p>
+</div>
+
+<script src="app.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
