@@ -25,3 +25,10 @@ Thumbs.db
 .idea/
 .claude/settings.local.json
 node_modules/
+
+# ---- 실제 학생 시간표 데이터(익명이라도 올리지 않는다) ----
+eval/students.csv
+eval/student_courses.csv
+eval/form_responses.csv
+eval/students_backup.csv
+eval/student_courses_backup.csv

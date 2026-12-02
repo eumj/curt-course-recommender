@@ -497,8 +497,10 @@ function gradProgress(inp, done, pool) {
     DB.limits.filter((l) => l.program === inp.program && inRange(l)).map((l) => [l.group_code, l]));
   const earned = {}, groupUsed = {};
   let total = 0;
+  // 옛 학수번호로 이수한 과목도 같은 과목(동일과목)으로 이어서 센다
+  const isDone = (code) => done.has(code) || (equivGroup[code] && [...done].some((d) => equivGroup[d] === equivGroup[code]));
   for (const c of pool) {
-    if (!done.has(c.course_code)) continue;
+    if (!isDone(c.course_code)) continue;
     let credits = c.credits;
     const lim = c.group_code && c.category === '전공선택' ? limitByGroup[c.group_code] : null;
     if (lim) {
