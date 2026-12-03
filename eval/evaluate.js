@@ -291,6 +291,9 @@ async function loadData() {
   } else if (mode === 'real') {
     stuText = await fetchText('eval/students.csv'); courseText = await fetchText('eval/student_courses.csv');
     if (!stuText || !courseText) return { error: 'eval/students.csv 와 eval/student_courses.csv 를 찾지 못했습니다. 템플릿을 복사해서 채워 넣거나, "파일 선택"으로 직접 고르세요.' };
+  } else if (mode === 'synthetic') {
+    stuText = await fetchText('eval/synthetic/students_synthetic.csv'); courseText = await fetchText('eval/synthetic/student_courses_synthetic.csv');
+    if (!stuText || !courseText) return { error: 'eval/synthetic 폴더의 합성 파일을 찾지 못했습니다. make_synthetic.py를 실행하세요.' };
   } else {
     const a = E('file_students').files[0], b = E('file_courses').files[0];
     if (!a || !b) return { error: '학생 파일과 선택 과목 파일을 모두 고르세요.' };
