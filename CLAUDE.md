@@ -13,7 +13,8 @@
 ## 이 저장소에 있는 것
 | 위치 | 내용 |
 |---|---|
-| `index.html`, `ui.js`, `style.css` | 시간표 화면(고려대 적색 `#8b0029`) |
+| `index.html` | **배포 화면(2026-12-11부터 팀원이 만든 `index2.html`로 교체)**. 엔진·화면·데이터(`window.CURT_DATA`, 교수명·해시태그 포함)가 한 파일에 들어 있다. `data/` CSV를 읽지 않으므로 데이터를 고칠 때는 이 파일 안의 데이터를 갱신해야 한다. 교체 전 화면은 git 기록(커밋 이전 `index.html`)에 있다 |
+| `ui.js`, `style.css` | 교체 전 화면(`app.js`와 함께 쓰던 것). 평가 도구(`eval/evaluate.html`)는 `app.js`와 `style.css`를 계속 쓴다 |
 | `app.js` | 엔진: 데이터 읽기·점검, 규칙 필터링, 점수화, 졸업요건 계산, 타과인정, 인정 한도, 시간표 탐색 |
 | `data/` | 실제 데이터 CSV(시트 스냅샷 + 2026학년도 2학기 개설 강좌) |
 | `data_sample/`, `data_kb/` | 가상 예시 데이터(`?data=sample`, `?data=kb`로 실행) |

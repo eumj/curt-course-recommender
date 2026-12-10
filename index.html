@@ -1,124 +1,1424 @@
 <!doctype html>
+<!-- build_page.py가 만든 파일입니다. 고칠 때는 web/_page.html과 *.js를 고친 뒤 python build_page.py -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>수강 추천 도우미 (S-CURT 프로토타입)</title>
-<link rel="stylesheet" href="style.css">
+<title>CURT 시간표 추천</title>
+<meta name="claude:search" content="대학 전공 수강 시간표를 추천하는 도구입니다. 전공·학번·학년·이수 과목·공강 요일·선호 과목을 고르면 조건을 지키는 예상 시간표와 대안 두 개를 주간 시간표 격자로 보여 줍니다. 크림슨 머리띠 아래 왼쪽 입력, 가운데 시간표, 오른쪽 과목 목록으로 된 수강신청 도우미 화면입니다.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* 디자인: 수강 추천 도우미(S-CURT 프로토타입) 형식 — 크림슨 머리띠, 왼쪽 입력 · 가운데 시간표 · 오른쪽 과목 목록 */
+:root {
+  --crimson: #8b0029; --crimson-dark: #6b0020; --crimson-tint: #f9ecf0; --crimson-line: #e9c9d2;
+  --ink: #1f1f23; --muted: #6b6b76; --line: #e7e4e6; --bg: #faf8f8; --card: #ffffff;
+  --ok: #1a7f4b; --warn-bg: #fff6e0; --warn-text: #7a5200; --err-bg: #fdecec; --err-text: #9b1c1c;
+  --hatch1: #f1eaec; --hatch2: #f8f1f3;
+  --H: 46px;               /* 시간표 1시간 높이 */
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.5 Pretendard, "Noto Sans KR", system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif; }
+.wrap { max-width: 1340px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.top { background: var(--crimson); color: #fff; padding-block: 14px 12px; margin-bottom: 16px; }
+.top h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+.top p { margin: 0; opacity: .85; font-size: 13px; }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+h2 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+h2 small { color: var(--muted); font-weight: 400; font-size: 12px; }
+h2 .req-mark { color: var(--crimson); font-size: 11px; font-weight: 600; }
+.hint { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.hint.alert, .cand-empty.alert { color: var(--err-text); font-weight: 600; font-size: 13px; }
+
+/* ---------- 레이아웃: 상단 메뉴(조건) · 왼쪽(내 정보·버튼·졸업요건) · 오른쪽(시간표) ---------- */
+.top-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
+.menu { display: flex; flex-wrap: wrap; gap: 6px; }
+.mbtn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 14px; border: 1px solid rgba(255, 255, 255, .45); border-radius: 999px;
+  background: transparent; color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.mbtn:hover { background: rgba(255, 255, 255, .14); }
+.mbtn[aria-expanded=true] { background: #fff; color: var(--crimson); border-color: #fff; }
+.mbtn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: rgba(255, 255, 255, .2); }
+.badge:empty { display: none; }
+.mbtn[aria-expanded=true] .badge { background: var(--crimson-tint); color: var(--crimson); }
+.panels { margin-bottom: 14px; }
+.panels:not(:has(.mpanel:not([hidden]))) { display: none; }
+.mpanel { box-shadow: 0 6px 18px rgba(60, 0, 20, .08); border-color: var(--crimson-line); }
+.mp-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.mp-head h2 { margin: 0; }
+.mclose { border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; padding: 4px 6px; }
+.mclose:hover { color: var(--crimson); }
+.mpanel .list { max-height: 46vh; columns: 3 240px; column-gap: 24px; }
+.mpanel .list .yr { break-after: avoid; }
+.mpanel .list .check { break-inside: avoid; }
+#mp-done .search, #mp-pref .search { max-width: 420px; display: block; }
+.mp-pref .cand-list { max-height: 52vh; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); border-top: 1px solid var(--line); margin-top: 8px; }
+.mp-pref .cand { border-right: 1px solid var(--line); }
+.opt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 28px; }
+.opt-grid .sub:first-child { margin-top: 4px; }
+.app { display: grid; gap: 14px; align-items: start;
+  grid-template-columns: 300px minmax(0, 1fr); grid-template-areas: "side center" "go center"; grid-template-rows: auto 1fr; }
+.side { grid-area: side; display: grid; gap: 12px; min-width: 0; }
+.go { grid-area: go; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.center { grid-area: center; min-width: 0; }
+@media (max-width: 820px) {
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "side" "go" "center"; grid-template-rows: none; }
+  .mbtn { padding: 5px 11px; font-size: 13px; min-height: 36px; }
+}
+
+/* ---------- 입력 ---------- */
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.fields label { min-width: 0; }
+.fields select { width: 100%; text-overflow: ellipsis; padding-right: 4px; }
+.fields .wide { grid-column: 1 / -1; }
+label.f { display: flex; flex-direction: column; gap: 3px; font-weight: 600; font-size: 12px; color: var(--muted); }
+select, input[type=number], input[type=search] { font: inherit; font-weight: 400; color: var(--ink); padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; min-width: 0; }
+select:focus, input:focus, button:focus-visible, summary:focus-visible { outline: 2px solid var(--crimson); outline-offset: 1px; }
+.stepper { display: flex; gap: 4px; }
+.stepper input { width: 0; flex: 1 1 0; min-width: 0; text-align: center; padding-left: 2px; padding-right: 2px; }
+.stepper button { width: 32px; flex: none; border: 1px solid var(--line); background: #fff; border-radius: 8px; font-size: 16px; cursor: pointer; color: var(--ink); }
+.stepper button:hover { border-color: var(--crimson); color: var(--crimson); }
+.search { width: 100%; margin: 6px 0; }
+details > summary { cursor: pointer; list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary h2 { margin: 0; }
+details > summary h2::before { content: "▸"; color: var(--crimson); }
+details[open] > summary h2::before { content: "▾"; }
+details[open] > summary { margin-bottom: 8px; }
+.yr { margin: 8px 0 2px; font-weight: 700; font-size: 12px; color: var(--crimson); }
+.list { max-height: 280px; overflow: auto; padding-right: 2px; }
+.check { display: flex; align-items: flex-start; gap: 7px; font-size: 13px; color: var(--ink); padding: 2px 0; cursor: pointer; }
+.check input { margin-top: 3px; accent-color: var(--crimson); flex: none; }
+.check .code { color: var(--muted); font-size: 11px; display: block; line-height: 1.35; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; background: #fff; font: inherit; font-size: 12px; cursor: pointer; color: var(--ink); user-select: none; }
+.chip:hover { border-color: var(--crimson); color: var(--crimson); }
+.chip input { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+.chip.on, .chip:has(input:checked) { background: var(--crimson-tint); border-color: var(--crimson); color: var(--crimson); font-weight: 600; }
+.chip:has(input:focus-visible) { outline: 2px solid var(--crimson); outline-offset: 1px; }
+.sub { font-weight: 600; font-size: 12px; color: var(--muted); margin: 12px 0 6px; }
+.sub:first-child { margin-top: 0; }
+.topic { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; padding: 2px 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.seg label { padding: 2px 9px; font-size: 11px; cursor: pointer; border-left: 1px solid var(--line); color: var(--muted); }
+.seg label:first-child { border-left: 0; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+.seg label:has(input:checked) { background: var(--crimson-tint); color: var(--crimson); font-weight: 700; }
+.seg label.no:has(input:checked) { background: var(--err-bg); color: var(--err-text); }
+.btn { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: #fff; font: inherit; font-size: 12px; cursor: pointer; color: var(--ink); }
+.btn:hover:not(:disabled) { border-color: var(--crimson); color: var(--crimson); }
+.btn.on { background: var(--crimson); color: #fff; border-color: var(--crimson); }
+.btn.on:hover { background: var(--crimson-dark); color: #fff; }
+.primary { width: 100%; border: 0; border-radius: 10px; padding: 12px 16px; background: var(--crimson); color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.primary:hover { background: var(--crimson-dark); }
+.go-box { margin-top: 12px; }
+.go-btns { display: flex; gap: 8px; }
+.go-btns .primary { flex: 1 1 auto; }
+.reset { flex: none; border: 1px solid var(--crimson-line); border-radius: 10px; padding: 0 16px; background: #fff; color: var(--crimson); font: inherit; font-weight: 600; cursor: pointer; }
+.reset:hover { background: var(--crimson-tint); }
+.reset.armed { background: var(--crimson); color: #fff; border-color: var(--crimson); }
+.err { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--err-bg); color: var(--err-text); font-size: 13px; }
+.dirty { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-text); font-size: 12px; }
+
+/* 졸업요건 */
+.grad { display: grid; gap: 9px; }
+.req .req-head { display: flex; justify-content: space-between; font-size: 12px; gap: 6px; }
+.req .req-head b { font-weight: 600; }
+.req .bar { height: 8px; background: var(--crimson-tint); border-radius: 99px; overflow: hidden; position: relative; margin-top: 3px; }
+.req .bar .have { position: absolute; inset: 0 auto 0 0; background: var(--crimson); }
+.req .bar .plus { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, #d7788f 0 4px, #e9a9b8 4px 8px); }
+.req .gain { color: var(--crimson); font-weight: 700; }
+.req.done .req-head b::after { content: " ✓"; color: var(--ok); }
+
+/* ---------- 시간표 ---------- */
+.tt-card { padding: 12px 14px 14px; }
+.tt-title { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-bottom: 8px; }
+.tt-title h2 { margin: 0; font-size: 1.05rem; color: var(--crimson); }
+.tt-title small { color: var(--muted); font-size: 12px; }
+.tt-top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tab { padding: 6px 14px; border: 1px solid var(--crimson-line); border-radius: 999px; background: #fff; color: var(--crimson); font: inherit; font-weight: 600; cursor: pointer; }
+.tab[aria-selected=true] { background: var(--crimson); color: #fff; border-color: var(--crimson); }
+.tab:hover { background: var(--crimson-tint); }
+.tab[aria-selected=true]:hover { background: var(--crimson-dark); }
+.meter { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.meter-bar { width: 150px; height: 10px; border-radius: 99px; background: var(--crimson-tint); overflow: hidden; }
+.meter-bar span { display: block; height: 100%; background: var(--crimson); width: 0; transition: width .15s; }
+.tt-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.tt-help { color: var(--muted); font-size: 12px; margin-left: 4px; }
+.ttbox { overflow-x: auto; }
+.tt { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; min-width: 520px; user-select: none; -webkit-user-select: none; }
+.tt-head { display: grid; grid-template-columns: 44px minmax(0, 1fr); border-bottom: 1px solid var(--line); }
+.days { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.dayhead { border: 0; border-left: 1px solid var(--line); background: #fff; padding: 8px 0; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; }
+.dayhead:hover { background: var(--crimson-tint); color: var(--crimson); }
+.dayhead.off { background: repeating-linear-gradient(135deg, var(--hatch1) 0 6px, var(--hatch2) 6px 12px); color: var(--crimson); }
+.tt-body { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
+.times { position: relative; }
+.times span { position: absolute; right: 6px; transform: translateY(-50%); color: var(--muted); font-size: 12px; background: #fff; padding: 0 1px; line-height: 1; }
+.times span:first-child { transform: translateY(2px); }
+.cols { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: relative; }
+.col { position: relative; border-left: 1px solid var(--line);
+  background-image: linear-gradient(to bottom, transparent calc(var(--H) - 1px), var(--line) calc(var(--H) - 1px));
+  background-size: 100% var(--H); }
+.col.off { background-color: var(--hatch2); }
+.slot { position: absolute; left: 0; right: 0; border: 0; padding: 0; background: transparent; cursor: pointer; }
+.slot:hover { background: rgba(139, 0, 41, .06); }
+.slot.blk { border-left: 3px solid var(--crimson); background: repeating-linear-gradient(135deg, rgba(139, 0, 41, .10) 0 6px, rgba(139, 0, 41, .04) 6px 12px); }
+.col.off .slot { background: repeating-linear-gradient(135deg, rgba(139, 0, 41, .08) 0 6px, rgba(139, 0, 41, .02) 6px 12px); cursor: default; }
+.cls, .ghost { position: absolute; left: 2px; right: 2px; border-radius: 7px; padding: 3px 6px; overflow: hidden; font-size: 12px; line-height: 1.3; z-index: 1; }
+.cls { color: #fff; border: 1px solid rgba(255, 255, 255, .35); box-shadow: 0 1px 2px rgba(0, 0, 0, .15); }
+.cls.pref { box-shadow: inset 0 0 0 2px #fff, 0 0 0 2px var(--crimson); }
+.cls b { display: block; font-weight: 600; overflow-wrap: anywhere; padding-right: 14px; }
+.cls .t { opacity: .9; font-size: 11px; display: block; }
+.cls .x { position: absolute; top: 2px; right: 2px; border: 0; background: rgba(0, 0, 0, .25); color: #fff; width: 18px; height: 18px; border-radius: 50%; cursor: pointer; line-height: 16px; padding: 0; font-size: 13px; opacity: 0; }
+.cls:hover .x, .cls:focus-within .x { opacity: 1; }
+@media (hover: none) { .cls .x { opacity: 1; } }
+.ghost { border: 2px dashed var(--crimson); background: rgba(139, 0, 41, .08); color: var(--crimson); font-weight: 600; pointer-events: none; z-index: 2; }
+.empty-tt { padding: 10px 2px 2px; color: var(--muted); font-size: 13px; }
+.tt-notes { margin-top: 10px; display: grid; gap: 6px; }
+.note { padding: 8px 12px; border-radius: 8px; background: var(--crimson-tint); font-size: 13px; }
+.note.warn { background: var(--warn-bg); color: var(--warn-text); }
+.note.plain { background: #fff; border: 1px solid var(--line); }
+.note summary { cursor: pointer; font-weight: 600; color: var(--crimson); }
+.note .link, .link { border: 0; background: none; color: var(--crimson); cursor: pointer; font: inherit; text-decoration: underline; padding: 0 2px; }
+.items { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.item { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.item .sw { width: 10px; border-radius: 3px; align-self: stretch; min-height: 34px; }
+.item b { font-weight: 600; }
+.item small { color: var(--muted); }
+.hashes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.hash { font-size: 11px; padding: 0 8px; border-radius: 999px; background: var(--crimson-tint); color: var(--crimson); }
+.hash.none { background: #f3f1f2; color: var(--muted); }
+.exc ul { margin: 6px 0 0; padding-left: 1.1em; display: grid; gap: 3px; font-size: 12px; }
+
+/* ---------- 선호 과목 (오른쪽) ---------- */
+.cands { padding: 0; overflow: hidden; }
+.cands-head { padding: 14px 16px 8px; border-bottom: 1px solid var(--line); }
+.filters { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.cand-list { list-style: none; margin: 0; padding: 0; max-height: 760px; overflow: auto; }
+.cand { padding: 9px 16px; border-bottom: 1px solid var(--line); display: grid; gap: 4px; }
+.cand:hover, .cand.picked { background: var(--crimson-tint); }
+.cand.picked { box-shadow: inset 3px 0 0 var(--crimson); }
+.cand-top { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.cand-top b { font-weight: 600; }
+.cand-top small { color: var(--muted); }
+.cand-sub { font-size: 12px; color: var(--muted); }
+.tag { display: inline-block; font-size: 11px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.tag.req { color: var(--crimson); border-color: var(--crimson); }
+.tag.rec { color: #4a4a8a; border-color: #bcbce0; }
+.cand-empty { padding: 14px 16px; color: var(--muted); font-size: 12px; }
+
+.disclaimer { color: var(--muted); font-size: 12px; text-align: center; margin: 18px 0 32px; display: grid; gap: 2px; }
+</style>
 </head>
 <body>
+<form id="f" novalidate>
 <header class="top">
-  <div class="wrap">
-    <h1>수강 추천 도우미</h1>
-    <p>글로벌비즈니스대학 · S-CURT 프로토타입</p>
+  <div class="wrap top-in">
+    <div class="brand">
+      <h1>CURT 시간표 추천</h1>
+      <p id="term-label">융합경영학부 디지털경영·글로벌경영 · 2026학년도 2학기</p>
+    </div>
+    <nav class="menu" aria-label="조건 메뉴">
+      <button type="button" class="mbtn" data-menu="done" aria-expanded="false" aria-controls="mp-done">이미 들은 과목<span class="badge" id="nb-done"></span></button>
+      <button type="button" class="mbtn" data-menu="off" aria-expanded="false" aria-controls="mp-off">공강 요일<span class="badge" id="nb-off"></span></button>
+      <button type="button" class="mbtn" data-menu="prof" aria-expanded="false" aria-controls="mp-prof">교수님 선택<span class="badge" id="nb-prof"></span></button>
+      <button type="button" class="mbtn" data-menu="pref" aria-expanded="false" aria-controls="mp-pref">선호 과목<span class="badge" id="nb-pref"></span></button>
+      <button type="button" class="mbtn" data-menu="opt" aria-expanded="false" aria-controls="mp-opt">추가 조건<span class="badge" id="nb-opt"></span></button>
+    </nav>
   </div>
 </header>
 
-<div class="wrap">
-  <div id="banner-sample" class="banner warn" hidden>
-    현재 화면의 과목·시간표에는 <b>가상 예시 데이터</b>가 섞여 있습니다. 실제 교육과정 데이터를 <code>data/</code> 폴더에 넣으면 실제 결과가 나옵니다.
-  </div>
-  <div id="load-error" class="banner error" hidden></div>
-  <div id="data-warn" class="banner warn" hidden></div>
+<!-- 상단 메뉴를 누르면 열리는 칸 (한 번에 하나) -->
+<div class="wrap panels">
+  <section class="card mpanel" id="mp-done" hidden>
+    <div class="mp-head"><h2>이미 들은 과목 <small id="done-count"></small></h2><button type="button" class="mclose" data-close aria-label="닫기">닫기 ✕</button></div>
+          <p class="hint" id="done-hint" style="margin-top:0">전공·학번·학년을 고르면 과목 목록이 나옵니다.</p>
+          <div class="chips" style="margin-top:6px">
+            <button type="button" class="chip" id="done-all">모두 선택</button>
+            <button type="button" class="chip" id="done-default">이전 학년 전공필수·학문의기초 체크</button>
+            <button type="button" class="chip" id="done-clear">모두 해제</button>
+          </div>
+          <input id="done-q" class="search" type="search" placeholder="과목명·코드 검색" aria-label="이수 과목 검색">
+          <div id="done-list" class="list"></div>
+  </section>
 
+  <section class="card mpanel" id="mp-off" hidden>
+    <div class="mp-head"><h2>공강 요일</h2><button type="button" class="mclose" data-close aria-label="닫기">닫기 ✕</button></div>
+        <div class="chips" id="offdays"></div>
+        <p class="hint">아래 시간표의 요일 이름을 눌러도 공강 요일로 바뀝니다.</p>
+  </section>
+
+  <section class="card mpanel" id="mp-prof" hidden>
+    <div class="mp-head"><h2>교수님 선택 <small id="prof-count"></small></h2><button type="button" class="mclose" data-close aria-label="닫기">닫기 ✕</button></div>
+          <p class="hint" style="margin-top:0">체크된 교수님의 수업 중에서 추천합니다. 처음에는 모두 체크되어 있습니다.</p>
+          <div class="chips" style="margin:6px 0"><button type="button" class="chip" id="prof-all">모두 체크</button> <button type="button" class="chip" id="prof-none">모두 해제</button></div>
+          <div id="profs" class="list"></div>
+          <details id="profs-more-box" style="margin-top:8px"><summary class="sub" style="margin:0">▸ 다른 학과 개설 과목 교수님</summary><div id="profs-more" class="list"></div></details>
+  </section>
+
+  <section class="card mpanel mp-pref" id="mp-pref" hidden>
+    <div class="mp-head"><h2>선호 과목 <small id="cand-count"></small></h2><button type="button" class="mclose" data-close aria-label="닫기">닫기 ✕</button></div>
+        <input id="cand-q" class="search" type="search" placeholder="과목명·코드 검색" aria-label="선호 과목 검색">
+        <div id="cand-filters" class="filters"></div>
+        <p class="hint">[선호]를 누른 과목은 점수를 크게 더해 거의 항상 시간표에 넣습니다. 공강·제외 시간이나 교수님 선택과 겹쳐도 넣고, 결과에서 직접 뺄 수 있습니다. 과목에 마우스를 올리면 아래 시간표에 분반 시간이 점선으로 나타납니다.</p>
+  <ul id="pref-list" class="cand-list"></ul>
+  </section>
+
+  <section class="card mpanel" id="mp-opt" hidden>
+    <div class="mp-head"><h2>추가 조건 <small>선택</small></h2><button type="button" class="mclose" data-close aria-label="닫기">닫기 ✕</button></div>
+    <div class="opt-grid" id="opt">
+      <div>
+        <div class="sub">제외할 시간</div>
+        <div class="chips"><label class="chip"><input type="checkbox" id="no1">1교시(09:00) 수업 제외</label></div>
+        <p class="hint">특정 시간은 아래 시간표의 빈 칸을 눌러 뺄 수 있습니다.</p>
+        <div class="sub">시간표 모양</div>
+        <div class="chips">
+          <label class="chip"><input type="checkbox" id="block3">3시간 이어지는 수업 선호</label>
+          <label class="chip"><input type="checkbox" id="nob2b">연강 싫음</label>
+        </div>
+      </div>
+      <div>
+        <div class="sub">학점과 과목 수</div>
+        <div class="chips"><label class="chip"><input type="checkbox" id="maxcr">학점을 최대한 많이 채우기</label></div>
+        <label class="f" style="margin-top:8px">전공선택 최소 과목 수
+          <span class="stepper" style="max-width:150px"><button type="button" data-step="mincnt:-1" aria-label="줄이기">−</button><input id="mincnt" type="number" min="0" max="8" value="0" inputmode="numeric"><button type="button" data-step="mincnt:1" aria-label="늘리기">+</button></span></label>
+      </div>
+      <div>
+        <div class="sub">관심 분야</div>
+        <div id="topics"></div>
+        <p class="hint">과목명과 해시태그로 분야를 붙입니다. 관심은 +0.3, 관심 없음은 −0.2점입니다.</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="wrap">
   <div class="app">
-    <!-- 왼쪽: 내 정보, 이수 과목, 장바구니, 졸업요건 -->
+    <!-- 왼쪽: 내 정보 · 추천 버튼 · 졸업요건 -->
     <aside class="side">
       <section class="card">
         <h2>내 정보</h2>
         <div class="fields">
-          <label>학과·전공<select id="program"></select></label>
-          <label>입학연도<select id="admYear"></select></label>
-          <label>현재 학년
-            <select id="grade">
-              <option value="1">1학년</option><option value="2">2학년</option>
-              <option value="3">3학년</option><option value="4">4학년</option>
-            </select>
-          </label>
-          <label>목표 학점
-            <span class="stepper">
-              <button type="button" id="target-minus" aria-label="목표 학점 줄이기">−</button>
-              <input id="target" type="number" min="1" max="24" value="15" inputmode="numeric">
-              <button type="button" id="target-plus" aria-label="목표 학점 늘리기">+</button>
-            </span>
-          </label>
-          <label class="wide">수강 학기<select id="term"></select></label>
+          <label class="f wide">전공 구분
+            <select id="program"><option value="">선택</option><option value="DIGB">디지털경영전공</option><option value="GLOB">글로벌경영전공</option></select></label>
+          <label class="f">학번<select id="adm"></select></label>
+          <label class="f">현재 학년
+            <select id="grade"><option value="">선택</option><option value="1">1학년</option><option value="2">2학년</option><option value="3">3학년</option><option value="4">4학년</option></select></label>
+          <label class="f">최소 학점
+            <span class="stepper"><button type="button" data-step="minc:-1" aria-label="최소 학점 줄이기">−</button><input id="minc" type="number" min="0" max="23" value="12" inputmode="numeric"><button type="button" data-step="minc:1" aria-label="최소 학점 늘리기">+</button></span></label>
+          <label class="f">최대 학점
+            <span class="stepper"><button type="button" data-step="maxc:-1" aria-label="최대 학점 줄이기">−</button><input id="maxc" type="number" min="0" max="23" value="18" inputmode="numeric"><button type="button" data-step="maxc:1" aria-label="최대 학점 늘리기">+</button></span></label>
         </div>
-        <p class="hint">학번·성적은 받지 않습니다. 입력값은 이 브라우저 안에서만 쓰이며 서버로 전송되지 않습니다.</p>
-      </section>
-
-      <section class="card">
-        <details id="done-box">
-          <summary><h2>이미 들은 과목 <small id="done-count"></small></h2></summary>
-          <input id="done-q" class="search" type="search" placeholder="과목명·코드 검색" aria-label="이수 과목 검색">
-          <div id="completed"></div>
-        </details>
-      </section>
-
-      <section class="card">
-        <h2>장바구니 <small id="cart-count"></small></h2>
-        <p class="hint">담아 둔 과목은 추천 점수가 올라가고, 시간표에 넣을 수 있으면 먼저 넣습니다.</p>
-        <ul id="cart-list" class="cart-list"></ul>
-      </section>
-
-      <section class="card" id="grad-box" hidden>
-        <h2>졸업요건 현황</h2>
-        <div id="grad-list"></div>
-        <p class="hint">이수 학점은 체크한 과목 중 이 데이터에 있는 과목만 합산한 값입니다. 빨간 숫자는 지금 보고 있는 시간표를 수강했을 때 늘어나는 학점입니다.</p>
+        <div class="go-box">
+          <p class="err" id="err" hidden></p>
+          <p class="dirty" id="dirty" hidden>조건이 바뀌었습니다. [시간표 추천받기]를 다시 누르면 반영됩니다.</p>
+          <div class="go-btns">
+            <button class="primary" type="submit">시간표 추천받기</button>
+            <button class="reset" type="button" id="reset-form" title="입력한 조건과 추천 결과를 모두 처음 상태로 되돌립니다">초기화</button>
+          </div>
+          <p class="hint" id="reset-hint" hidden>한 번 더 누르면 입력한 조건과 추천 결과가 모두 지워집니다.</p>
+        </div>
+        <p class="hint">학점은 이번 추천에 넣을 전공·학문의기초 학점입니다 (0~23). 입력값은 이 브라우저 안에서만 쓰입니다.</p>
       </section>
     </aside>
 
+    <div class="go">
+      <section class="card" id="grad-box" hidden>
+        <h2>졸업요건 현황</h2>
+        <div id="grad-list" class="grad"></div>
+        <p class="hint">이수 학점은 체크한 과목 기준입니다. 빨간 숫자는 지금 보고 있는 시간표를 수강했을 때 늘어나는 학점입니다.</p>
+      </section>
+    </div>
+
     <!-- 가운데: 시간표 -->
     <main class="center">
-      <section class="card tt-card">
-        <div class="tt-title"><h2 id="tt-title">시간표</h2><small id="tt-asof"></small></div>
+      <section class="card tt-card" id="result" aria-live="polite">
+        <div class="tt-title"><h2>2026학년도 2학기 시간표</h2><small id="tt-sub"></small></div>
         <div class="tt-top">
           <div id="tt-tabs" class="tabs" role="tablist" aria-label="시간표 안"></div>
-          <div class="meter" aria-live="polite">
-            <div class="meter-bar"><span id="meter-fill"></span></div>
-            <b id="meter-text"></b>
-          </div>
+          <div class="meter" id="meter" hidden><div class="meter-bar"><span id="meter-fill"></span></div><b id="meter-text"></b></div>
         </div>
         <div class="tt-tools">
-          <button type="button" id="paint-toggle" class="chip on" aria-pressed="true">제외 시간 칠하기</button>
-          <button type="button" id="clear-blocked" class="chip">제외 시간 모두 지우기</button>
-          <button type="button" id="clear-pins" class="chip">고정 모두 풀기</button>
-          <span class="tt-help">빈 칸을 드래그하면 그 시간을 1시간 단위로 뺍니다 · 요일 이름을 누르면 하루 전체를 뺍니다 · 과목 블록을 누르면 고정, ×는 이 과목 빼기</span>
+          <button type="button" class="chip" id="clear-blocked">제외 시간 모두 지우기</button>
+          <span class="tt-help">빈 칸을 누르면 그 교시를 빼고, 요일 이름을 누르면 공강 요일로 바꿉니다 · 과목 블록의 ×는 이 과목 빼기</span>
         </div>
-
-        <div class="tt" id="tt">
-          <div class="tt-head">
-            <div class="corner"></div>
-            <div id="tt-days" class="days"></div>
-          </div>
-          <div class="tt-body">
-            <div id="tt-times" class="times"></div>
-            <div id="tt-cols" class="cols"></div>
-          </div>
-        </div>
-        <div id="tt-notes" class="tt-notes" aria-live="polite"></div>
+        <div class="ttbox"><div class="tt" id="tt"></div></div>
+        <div id="tt-notes" class="tt-notes"></div>
       </section>
     </main>
-
-    <!-- 오른쪽: 수강 가능 과목 -->
-    <section class="card cands">
-      <div class="cands-head">
-        <h2>수강 가능 과목 <small id="cand-count"></small></h2>
-        <input id="cand-q" class="search" type="search" placeholder="과목명·코드 검색" aria-label="후보 과목 검색">
-        <div id="cand-filters" class="filters"></div>
-        <p class="hint">과목에 마우스를 올리거나 눌러 보면 시간표에 가능한 시간이 점선으로 나타납니다. 점선 블록을 누르면 그 분반으로 직접 넣습니다.</p>
-      </div>
-      <ul id="cand-list" class="cand-list"></ul>
-    </section>
   </div>
+</div>
+</form>
+
+<div class="wrap">
 
   <p class="disclaimer">
-    본 결과는 수강신청과 졸업사정을 최종 확정하는 자료가 아니며, 학과의 공식 안내를 함께 확인해야 합니다.
-    <button type="button" id="reset-all" class="link">저장된 내 설정 지우기</button>
+    <span id="data-info"></span>
+    <span>추천 방식: 지식 기반(제약 기반) 추천. 본 결과는 수강신청과 졸업사정을 확정하는 자료가 아니며, 학과의 공식 안내를 함께 확인해야 합니다.</span>
   </p>
 </div>
 
-<script src="app.js"></script>
-<script src="ui.js"></script>
+<script>
+window.onerror = function (msg, src, line) {
+  var el = document.getElementById('err');
+  if (el) { el.textContent = '화면을 불러오지 못했습니다: ' + msg + ' (' + (line || '?') + '번째 줄). 이 문구를 캡처해서 알려 주세요.'; el.hidden = false; }
+};
+</script>
+<script>
+/* ── data.js ── */
+/* build_data.py가 만든 파일입니다. 직접 고치지 말고 엑셀을 고친 뒤 다시 실행하세요. */
+window.CURT_DATA = {"programs": "전공코드,전공명,소속,상태\nDIGB,디지털경영전공,융합경영학부,확인됨\nGLOB,글로벌경영전공,융합경영학부,확인됨\nKLLS,한국학전공,글로벌학부,미구축\nENGS,영미학전공,글로벌학부,미구축\nCHIS,중국학전공,글로벌학부,미구축\nGERS,독일학전공,글로벌학부,미구축\nSTIT,표준·지식학과,표준·지식학과,미구축\nEICI,크림슨산학융합원,크림슨융합원,\n", "courses": "과목코드,과목명,학점,전공코드,교과구분,권장학년,개설학기,적용시작입학연도,적용종료입학연도,출처번호,확인상태,비고,인정그룹,해시태그\nDIGB121,프로젝트학기Ⅰ,3,DIGB,전공선택,1,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB122,프로젝트학기 Ⅱ,3,DIGB,전공선택,1,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB123,프로젝트학기 Ⅲ,3,DIGB,전공선택,1,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB124,프로젝트학기 Ⅳ,3,DIGB,전공선택,1,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB125,프로젝트학기 Ⅴ,3,DIGB,전공선택,1,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB163,스프레드시트활용,3,DIGB,학문의기초,1,미확인,2020,2099,S-018,확인됨,,,\nDIGB164,비즈니스프로그래밍,3,DIGB,학문의기초,1,미확인,2020,2099,S-018,확인됨,영강,,\nDIGB171,인공지능과경영,3,DIGB,전공선택,3,미확인,2020,2099,S-018,확인됨,,,#퀴즈중심 #팀플비중큼 #플립러닝 #AI경영사례\nDIGB173,디지털비즈니스의이해,3,DIGB,전공필수,1,미확인,2020,2023,S-018,확인됨,,,#시험없음 #팀프로젝트 #전공입문 #e비즈니스 #이커머스\nDIGB173,디지털비즈니스의이해,3,DIGB,전공선택,1,미확인,2024,2099,S-018,확인됨,,,#시험없음 #팀프로젝트 #전공입문 #e비즈니스 #이커머스\nDIGB174,디지털경영수학,3,DIGB,전공선택,1,미확인,2020,2023,S-018,확인됨,영강,,#영어강의 #중간기말 #선형대수 #미분 #확률통계\nDIGB174,디지털경영수학,3,DIGB,전공필수,1,미확인,2024,2099,S-018,확인됨,영강,,#영어강의 #중간기말 #선형대수 #미분 #확률통계\nDIGB216,디지털비즈니스기술,3,DIGB,전공선택,2,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB216,디지털비즈니스기술,3,DIGB,전공선택,2,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB217,응용경영통계:R을활용한다변량분석,3,DIGB,전공선택,2,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB217,응용경영통계:R을활용한다변량분석,3,DIGB,전공필수,2,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB222,인터페이스설계,3,DIGB,전공선택,2,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB222,인터페이스설계,3,DIGB,전공선택,2,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB224,디지털혁신과전략,3,DIGB,전공선택,2,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB224,디지털혁신과전략,3,DIGB,전공선택,2,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB225,머신러닝,3,DIGB,전공선택,2,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB225,머신러닝,3,DIGB,전공필수,2,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB226,딥러닝을활용한자연어처리,3,DIGB,전공선택,2,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB226,딥러닝을활용한자연어처리,3,DIGB,전공선택,2,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB231,시스템분석및설계,3,DIGB,전공필수,2,미확인,2020,2023,S-015,추정됨,\"20~23학번 전공필수(팀 시트 디지털경영 23 탭, S-002·S-003과 일치). 권장학년은 학수번호로 추정\",,\nDIGB231,시스템분석및설계,3,DIGB,전공선택,2,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB241,디지털마케팅,3,DIGB,전공필수,2,미확인,2020,2099,S-018,확인됨,영강,,#영어강의 #중간기말 #퀴즈 #마케팅원론 #STP4P\nDIGB242,모바일마케팅,3,DIGB,전공선택,2,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB242,모바일마케팅,3,DIGB,전공선택,2,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB243,디지털디자인사고,3,DIGB,전공선택,2,미확인,2020,2099,S-018,확인됨,,,#중간기말 #디자인씽킹 #UXUI #프로토타입 #마케팅커뮤니케이션\nDIGB244,디지털창업,3,DIGB,전공선택,2,미확인,2020,2099,S-018,확인됨,,,#중간기말 #팀프로젝트 #창업입문 #비즈니스모델 #창업자특강\nDIGB246,디지털비즈니스모델,3,DIGB,전공선택,2,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB246,디지털비즈니스모델,3,DIGB,전공선택,2,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB249,데이터베이스설계,3,DIGB,전공필수,2,미확인,2020,2023,S-015,추정됨,\"20~23학번 전공필수(팀 시트 디지털경영 23 탭, S-002·S-003과 일치). 권장학년은 학수번호로 추정\",,\nDIGB249,데이터베이스설계,3,DIGB,전공선택,2,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB251,파이썬을활용한BusinessDataAnalytics,3,DIGB,전공선택,2,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB251,파이썬을활용한BusinessDataAnalytics,3,DIGB,전공필수,2,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB331,공급망관리(SCM),3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB331,공급망관리(SCM),3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB334,지식경영,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB334,지식경영,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB335,오퍼레이션즈애널리틱스,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB335,오퍼레이션즈애널리틱스,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB336,자료구조와알고리즘,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB336,자료구조와알고리즘,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB337,경영계량분석,3,DIGB,전공필수,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB338,경영과학,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB339,비즈니스에이전트설계,3,DIGB,전공선택,3,미확인,2020,2099,S-018,확인됨,영강,,#영어강의 #업무자동화 #개인프로젝트 #AI에이전트 #LLM\nDIGB341,디지털창업과자금관리,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB341,디지털창업과자금관리,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB342,디지털창업과지적재산권,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB342,디지털창업과지적재산권,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB343,비즈니스분석및BI,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB343,비즈니스분석및BI,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB344,마케터를위한데이터분석,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB344,마케터를위한데이터분석,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB345,마케터를위한데이터분석심화,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB345,마케터를위한데이터분석심화,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB346,[서비스러닝] 소셜벤처링,3,DIGB,전공선택,3,미확인,2020,2099,S-018,확인됨,,,#시험없음 #발표평가 #서비스러닝 #지역상생 #팀프로젝트\nDIGB347,디지털마케팅리서치,3,DIGB,전공선택,3,미확인,2020,2099,S-018,확인됨,영강,,#영어강의 #기말만 #팀프로젝트 #마케팅리서치 #통계분석\nDIGB348,조직행동과디지털리더십,3,DIGB,전공선택,3,미확인,2020,2099,S-018,확인됨,,,#중간기말 #팀프로젝트 #조직행동 #리더십 #사례토론\nDIGB352,디지털비즈니스캡스톤디자인 Ⅰ,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB352,디지털비즈니스캡스톤디자인 Ⅰ,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB353,디지털비즈니스캡스톤디자인 Ⅱ,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB353,디지털비즈니스캡스톤디자인 Ⅱ,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB362,빅데이터기술,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB362,빅데이터기술,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB363,웹어플리케이션 Ⅰ,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB363,웹어플리케이션 Ⅰ,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB364,웹어플리케이션 Ⅱ,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB364,웹어플리케이션 Ⅱ,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB365,모바일앱개발,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB365,모바일앱개발,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB366,의사결정자를위한딥러닝,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB366,의사결정자를위한딥러닝,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB367,e-커머스전략,3,DIGB,전공선택,3,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB367,e-커머스전략,3,DIGB,전공선택,3,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB368,데이터기반개인화전략과추천시스템,3,DIGB,전공선택,3,미확인,2020,2099,S-018,확인됨,영강,,#영어강의 #중간기말 #상대평가 #파이썬실습 #추천시스템\nDIGB413,신흥기술,3,DIGB,전공선택,4,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB413,신흥기술,3,DIGB,전공선택,4,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB415,디지털플랫폼과창업,3,DIGB,전공선택,4,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB415,디지털플랫폼과창업,3,DIGB,전공선택,4,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB416,고급비즈니스어낼리틱스,3,DIGB,전공선택,4,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB416,고급비즈니스어낼리틱스,3,DIGB,전공선택,4,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB423,디지털경영론,3,DIGB,전공선택,4,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB423,디지털경영론,3,DIGB,전공선택,4,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB424,IT컨설팅,3,DIGB,전공선택,4,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB424,IT컨설팅,3,DIGB,전공선택,4,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB432,디지털경영컨설팅,3,DIGB,전공선택,4,미확인,2020,2023,S-015,추정됨,20~23학번 개설 과목(팀 시트 디지털경영 23 탭). 권장학년은 학수번호로 추정,,\nDIGB432,디지털경영컨설팅,3,DIGB,전공선택,4,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB441,알고리즘투자전략,3,DIGB,전공선택,4,미확인,2020,2099,S-018,확인됨,영강,,#영어강의 #기말만 #모의투자 #팀프로젝트 #퀀트투자\nDIGB444,디지털경영세미나,3,DIGB,전공선택,4,미확인,2020,2099,S-018,확인됨,,,#시험없음 #취업준비 #자소서포트폴리오 #모의면접 #사전연락필수\nDIGB447,사회경제시뮬레이션,3,DIGB,전공선택,4,미확인,2020,2099,S-018,확인됨,영강,,#영어강의 #시험없음 #매주리포트 #팀프로젝트 #시뮬레이션\nDIGB451,현장실습 Ⅰ,3,DIGB,전공선택,4,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB452,현장실습 Ⅱ,3,DIGB,전공선택,4,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB453,현장실습 Ⅲ,3,DIGB,전공선택,4,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nDIGB461,디지털창업프로젝트,3,DIGB,전공선택,4,미확인,2024,2026,S-001,추정됨,권장학년은 학수번호 첫 자리로 추정,,\nEICI131,기업기술혁신PBL Ⅰ,3,EICI,전공선택,1,미확인,2020,2099,S-013,추정됨,\"크림슨산학융합원 개설, 전공선택 인정 대상. 학점은 팀 시트(디지털경영 23 탭) 3(3) 기준, 권장학년은 추정\",EICI,\nEICI132,기업기술혁신PBL Ⅱ,3,EICI,전공선택,1,미확인,2020,2099,S-018,확인됨,,EICI,\nEICI133,사회혁신CBL Ⅰ,3,EICI,전공선택,1,미확인,2020,2099,S-013,추정됨,\"크림슨산학융합원 개설, 전공선택 인정 대상. 학점은 팀 시트(디지털경영 23 탭) 3(3) 기준, 권장학년은 추정\",EICI,\nEICI134,사회혁신CBL Ⅱ,3,EICI,전공선택,1,미확인,2020,2099,S-018,확인됨,,EICI,\nEICI135,사회문제해결리빙랩PBL Ⅰ,3,EICI,전공선택,1,미확인,2020,2099,S-013,추정됨,\"크림슨산학융합원 개설, 전공선택 인정 대상. 학점은 팀 시트(디지털경영 23 탭) 3(3) 기준, 권장학년은 추정\",EICI,\nEICI136,사회문제해결리빙랩PBL Ⅱ,3,EICI,전공선택,1,미확인,2020,2099,S-018,확인됨,,EICI,\nEICI301,공감·통찰캡스톤디자인Ⅰ,3,EICI,전공선택,3,미확인,2020,2099,S-013,추정됨,\"크림슨산학융합원 개설, 전공선택 인정 대상. 학점은 팀 시트(디지털경영 23 탭) 3(3) 기준, 권장학년은 추정\",EICI,\nEICI302,공감·통찰캡스톤디자인Ⅱ,3,EICI,전공선택,3,미확인,2020,2099,S-013,추정됨,\"크림슨산학융합원 개설, 전공선택 인정 대상. 학점은 팀 시트(디지털경영 23 탭) 3(3) 기준, 권장학년은 추정\",EICI,\nGLOB161,기업과경영,3,GLOB,학문의기초,1,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB162,기업경제학,3,GLOB,학문의기초,1,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB163,경영통계,3,GLOB,학문의기초,1,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB164,회계정보의이해,3,GLOB,학문의기초,1,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB201,조직행동론,3,GLOB,전공필수,2,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB202,인적자원관리,3,GLOB,전공선택,2,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB203,기업경영과노동법,3,GLOB,전공선택,2,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB204,글로벌비교노사관계,3,GLOB,전공선택,2,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB211,IFRS중급회계Ⅰ,3,GLOB,전공필수,2,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB212,관리회계,3,GLOB,전공선택,2,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB213,세법개론,3,GLOB,전공선택,2,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB214,세무회계,3,GLOB,전공선택,2,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB222,재무관리,3,GLOB,전공필수,2,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB231,마케팅,3,GLOB,전공필수,2,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB241,경영수학,3,GLOB,전공선택,2,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB243,생산운영관리,3,GLOB,전공필수,2,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB245,비즈니스파이썬,3,GLOB,전공선택,2,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB251,국제경영론,3,GLOB,전공필수,2,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB252,무역학의이해,3,GLOB,전공선택,2,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB262,기업과정보,3,GLOB,전공필수,2,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB264,혁신정책과기술사업화,3,GLOB,전공선택,2,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB272,창업론,3,GLOB,전공선택,2,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB301,인간관계와소통,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB302,조직구조론,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB303,글로벌경영과리더십,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB304,HR애널리틱스,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB311,IFRS중급회계Ⅱ,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB312,정부회계,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB314,고급회계,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB315,회계데이터애널리틱스,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB316,창업회계와세무,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB321,기업재무,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB322,경영분석,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB323,투자이론과실제,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB324,핀테크,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB327,블록체인과디지털화폐,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB329,AI와금융,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB331,소비자행동의이해,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB332,멀티채널비즈니스,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB333,마케팅조사론,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB334,마케팅커뮤니케이션,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB335,창업과소셜미디어마케팅,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB336,서비스마케팅의이해,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB337,AI·소비자행동사회혁신프로젝트,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB338,점포창업과소매경영,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB341,경영계량분석,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB342,품질경영,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB343,서비스경영,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB345,공급사슬관리,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB346,서비스창업,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB347,데이터사이언스개론,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB351,국제통상론,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB352,국제금융론,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB353,한국무역론,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB354,글로벌제품혁신관리,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB355,국제마케팅,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB356,글로벌산업조직과경영,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB357,외환론,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB358,다국적기업론,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB361,비즈니스인텔리전스,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB362,기술경영론,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB364,혁신경영론,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB366,글로벌 e-커머스창업,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB371,기업법,3,GLOB,전공선택,3,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB373,문화예술경영,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB374,기업과사회,3,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB375,경영세미나,2,GLOB,전공선택,3,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB401,창업과리더십,3,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB411,회계감사,3,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB413,회계세미나,3,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB431,마케팅사례연구,3,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB432,마케팅창의혁신전략,3,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB441,표준과품질,3,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB442,경영과학,3,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB451,경영전략론,3,GLOB,전공선택,4,미확인,2020,2099,S-018,확인됨,영강 / 20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB452,국제경영사례연구,3,GLOB,전공선택,4,미확인,2020,2099,S-018,확인됨,20학번은 구 학수번호를 썼으나 같은 과목으로 보고 지금 학수번호 적용,,\nGLOB471,기업경영현장연구,2,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB473,경영특론,2,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB474,현장실습I,3,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB475,현장실습II,3,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB476,현장실습III,6,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB479,글로벌비즈니스캡스톤디자인,3,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\nGLOB480,융합경영캡스톤디자인,3,GLOB,전공선택,4,미확인,2021,2099,S-013,추정됨,\"필수 목록에 없어 전공선택으로 분류, 권장학년은 학수번호로 추정\",,\n", "prerequisites": "과목코드,선수과목코드,구분,출처번호,확인상태\nGLOB211,GLOB164,필수,S-017,추정됨\n", "sections": "학기,과목코드,분반,교수명,요일1,시작시각1,종료시각1,요일2,시작시각2,종료시각2,출처번호,확인상태,해시태그\n2026-2,DIGB171,00,나병수,수,10:00,11:50,목,17:00,17:50,S-017,확인됨,#퀴즈중심 #팀플비중큼 #플립러닝 #AI경영사례\n2026-2,DIGB173,00,주정은,화,10:00,11:50,목,09:00,09:50,S-017,확인됨,#시험없음 #팀프로젝트 #전공입문 #e비즈니스 #이커머스\n2026-2,DIGB174,00,강현구,화,12:00,12:50,목,13:00,14:50,S-017,확인됨,#영어강의 #중간기말 #선형대수 #미분 #확률통계\n2026-2,DIGB241,00,이예령,월,14:00,15:50,화,15:00,15:50,S-017,확인됨,#영어강의 #중간기말 #퀴즈 #마케팅원론 #STP4P\n2026-2,DIGB243,00,이윤혜,수,12:00,14:50,,,,S-017,확인됨,#중간기말 #디자인씽킹 #UXUI #프로토타입 #마케팅커뮤니케이션\n2026-2,DIGB244,00,유재현,월,10:00,11:50,수,16:00,16:50,S-017,확인됨,#중간기말 #팀프로젝트 #창업입문 #비즈니스모델 #창업자특강\n2026-2,DIGB339,00,강현구,화,16:00,17:50,목,16:00,16:50,S-017,확인됨,#영어강의 #업무자동화 #개인프로젝트 #AI에이전트 #LLM\n2026-2,DIGB346,00,유재현,월,13:00,13:50,수,10:00,11:50,S-017,확인됨,#시험없음 #발표평가 #서비스러닝 #지역상생 #팀프로젝트\n2026-2,DIGB347,00,이예령,화,12:00,12:50,목,13:00,14:50,S-017,확인됨,#영어강의 #기말만 #팀프로젝트 #마케팅리서치 #통계분석\n2026-2,DIGB348,00,노그림,금,10:00,12:50,,,,S-017,확인됨,#중간기말 #팀프로젝트 #조직행동 #리더십 #사례토론\n2026-2,DIGB368,00,윤태섭,수,16:00,16:50,목,10:00,11:50,S-017,확인됨,#영어강의 #중간기말 #상대평가 #파이썬실습 #추천시스템\n2026-2,DIGB441,00,정민혁,화,10:00,11:50,목,12:00,12:50,S-017,확인됨,#영어강의 #기말만 #모의투자 #팀프로젝트 #퀀트투자\n2026-2,DIGB444,00,나병수,월,16:00,17:50,금,17:00,17:50,S-017,확인됨,#시험없음 #취업준비 #자소서포트폴리오 #모의면접 #사전연락필수\n2026-2,DIGB447,00,윤태섭,화,13:00,14:50,수,15:00,15:50,S-017,확인됨,#영어강의 #시험없음 #매주리포트 #팀프로젝트 #시뮬레이션\n2026-2,DIGB163,00,주정은,화,09:00,09:50,목,10:00,11:50,S-017,확인됨,#중간기말 #실습시험 #엑셀 #매시간과제\n2026-2,DIGB164,00,정민혁,월,10:00,11:50,목,15:00,15:50,S-017,확인됨,#영어강의 #중간기말 #파이썬기초 #코딩과제 #퀴즈\n2026-2,GLOB201,01,최석봉,월,10:00,10:50,수,17:00,18:50,S-017,확인됨,#중간기말 #팀발표 #플립러닝 #사례분석 #조직행동\n2026-2,GLOB201,02,이수진,화,10:00,10:50,수,09:00,10:50,S-017,확인됨,#영어강의 #중간기말 #객관식시험 #출석20% #조직행동\n2026-2,GLOB201,03,권혁남,금,14:00,16:50,,,,S-017,확인됨,#중간기말 #서술형시험 #팝퀴즈 #케이스스터디 #조직행동\n2026-2,GLOB202,01,이수진,화,11:00,11:50,수,13:00,14:50,S-017,확인됨,#영어강의 #중간기말 #객관식시험 #출석20% #인사관리\n2026-2,GLOB202,02,권혁남,금,10:00,12:50,,,,S-017,확인됨,#중간기말 #서술형시험 #팝퀴즈 #팀프로젝트 #인사관리\n2026-2,GLOB211,01,이동헌,화,13:00,14:50,수,14:00,14:50,S-017,확인됨,#중간기말 #수시평가20% #플립러닝 #IFRS #재무회계\n2026-2,GLOB211,02,이병희,수,14:00,14:50,목,13:00,14:50,S-017,확인됨,#영어강의 #중간기말 #시험비중85% #IFRS #재무회계\n2026-2,GLOB211,03,박수근,목,14:00,16:50,,,,S-017,확인됨,#중간기말 #시험비중90% #회계문제풀이 #IFRS\n2026-2,GLOB212,01,정우준,수,14:00,14:50,목,17:00,18:50,S-017,확인됨,#중간기말 #시험비중80% #플립러닝 #원가회계\n2026-2,GLOB212,02,이윤기,목,10:00,12:50,,,,S-017,확인됨,#중간기말 #시험비중90% #원가회계\n2026-2,GLOB214,01,오광욱,수,10:00,10:50,목,09:00,10:50,S-017,확인됨,#시험3회 #교재예제숙제 #법인세 #상증세\n2026-2,GLOB222,01,조용민,수,15:00,15:50,목,17:00,18:50,S-017,확인됨,#중간기말 #시험비중80% #플립러닝 #재무계산기 #팀활동\n2026-2,GLOB222,02,정진호,월,12:00,12:50,수,11:00,12:50,S-017,확인됨,#영어강의 #중간기말 #퀴즈 #텀프로젝트 #재무관리\n2026-2,GLOB231,01,노원희,수,10:00,10:50,금,09:00,10:50,S-017,확인됨,#중간기말 #팀과제 #개인과제 #플립러닝 #마케팅원론\n2026-2,GLOB231,02,이정기,월,13:00,14:50,화,11:00,11:50,S-017,확인됨,#영어강의 #중간기말 #상대평가 #팀프로젝트 #마케팅원론\n2026-2,GLOB241,00,권선주,수,10:00,12:50,,,,S-017,확인됨,#중간기말 #수시평가2회 #서술형 #미적분 #행렬\n2026-2,GLOB243,01,최경아,화,14:00,15:50,금,17:00,17:50,S-017,확인됨,#중간기말 #퀴즈30% #사례토론 #플립러닝 #오퍼레이션관리\n2026-2,GLOB243,02,최경아,화,16:00,17:50,금,18:00,18:50,S-017,확인됨,#중간기말 #퀴즈30% #사례토론 #플립러닝 #오퍼레이션관리\n2026-2,GLOB243,03,한재용,목,13:00,15:50,,,,S-017,확인됨,#기말비중90% #이론강의 #생산운영관리\n2026-2,GLOB251,01,이건봉,화,15:00,15:50,수,15:00,16:50,S-017,확인됨,#영어강의 #중간기말 #출석30% #교재중심시험 #국제경영\n2026-2,GLOB251,02,나혜수,월,14:00,14:50,목,09:00,10:50,S-017,확인됨,#중간기말 #팀발표 #토론 #출석30% #국제경영\n2026-2,GLOB251,03,나혜수,월,15:00,15:50,목,11:00,12:50,S-017,확인됨,#중간기말 #팀발표 #토론 #출석30% #국제경영\n2026-2,GLOB251,04,박훤정,월,10:00,11:50,금,13:00,13:50,S-017,확인됨,#중간기말 #시험비중90% #객관식단답형 #국제경영\n2026-2,GLOB262,01,양희태,월,10:00,11:50,화,10:00,10:50,S-017,확인됨,#영어강의 #퀴즈중심 #케이스발표 #경영정보시스템 #비즈니스애널리틱스\n2026-2,GLOB262,02,최재웅,월,15:00,17:50,,,,S-017,확인됨,#중간기말 #데이터사례분석 #경영정보시스템 #AI클라우드\n2026-2,GLOB262,03,주정은,월,15:00,16:50,화,12:00,12:50,S-017,확인됨,#중간기말 #온라인퀴즈 #주간토론 #플립러닝 #경영정보시스템\n2026-2,GLOB264,00,양희태,화,11:00,11:50,수,10:00,11:50,S-017,확인됨,#영어강의 #퀴즈중심 #팀프로젝트 #기술사업화 #과학기술정책\n2026-2,GLOB302,01,최석봉,월,11:00,11:50,수,11:00,12:50,S-017,확인됨,#중간기말 #팀발표 #사례탐구 #현장특강 #조직설계\n2026-2,GLOB314,00,오광욱,수,09:00,09:50,목,11:00,12:50,S-017,확인됨,#시험3회 #연결회계 #사업결합 #회계심화\n2026-2,GLOB315,00,정우준,수,10:00,12:50,,,,S-017,확인됨,#시험없음 #발표평가 #팀프로젝트 #동료평가 #회계데이터분석\n2026-2,GLOB321,00,조용민,수,14:00,14:50,목,11:00,12:50,S-017,확인됨,#영어강의 #중간기말 #시험비중80% #자본구조 #기업재무\n2026-2,GLOB322,00,박해랑,화,13:00,13:50,금,11:00,12:50,S-017,확인됨,#영어강의 #중간기말 #파이썬 #재무제표분석 #기업가치평가\n2026-2,GLOB323,00,이지선,화,14:00,14:50,수,17:00,18:50,S-017,확인됨,#영어강의 #중간기말 #팀텀페이퍼 #그룹퀴즈 #투자론\n2026-2,GLOB327,00,박해랑,화,11:00,11:50,금,09:00,10:50,S-017,확인됨,#영어강의 #시험50% #과제40% #파이썬 #블록체인\n2026-2,GLOB329,00,이지선,화,15:00,15:50,목,09:00,10:50,S-017,확인됨,#영어강의 #중간기말 #팀텀페이퍼 #그룹퀴즈 #AI금융\n2026-2,GLOB331,00,송수진,월,14:00,14:50,화,13:00,14:50,S-017,확인됨,#영어강의 #시험없음 #토론중심 #팀프로젝트 #소비자행동\n2026-2,GLOB332,00,노원희,화,16:00,16:50,수,13:00,14:50,S-017,확인됨,#중간기말 #팀프로젝트 #유통관리 #옴니채널\n2026-2,GLOB336,00,이정기,월,11:00,12:50,화,10:00,10:50,S-017,확인됨,#영어강의 #중간기말 #팀프로젝트 #서비스마케팅\n2026-2,GLOB337,00,송수진,월,12:00,12:50,화,16:00,17:50,S-017,확인됨,#시험없음 #팀프로젝트 #생성형AI #카카오멘토링 #디자인씽킹\n2026-2,GLOB342,00,최경아,화,12:00,12:50,수,16:00,17:50,S-017,확인됨,#중간기말 #개인과제 #사례토론 #품질경영 #TQM\n2026-2,GLOB351,01,박훤정,월,13:00,14:50,금,16:00,16:50,S-017,확인됨,#중간기말 #시험비중90% #객관식단답형 #국제무역\n2026-2,GLOB351,02,박훤정,월,15:00,16:50,금,17:00,17:50,S-017,확인됨,#중간기말 #시험비중90% #객관식단답형 #국제무역\n2026-2,GLOB352,00,김도의,금,13:00,15:50,,,,S-017,확인됨,#중간기말 #팀프로젝트 #동료평가 #환율 #환위험관리\n2026-2,GLOB354,01,이건봉,화,16:00,16:50,목,15:00,16:50,S-017,확인됨,#중간기말 #과제 #신제품개발 #제품혁신\n2026-2,GLOB354,02,나혜수,월,11:00,12:50,목,18:00,18:50,S-017,확인됨,#중간기말 #팀발표 #출석30% #신제품개발\n2026-2,GLOB358,01,박세현,화,16:00,16:50,목,13:00,14:50,S-017,확인됨,#중간기말 #주관식시험 #발표가점 #다국적기업\n2026-2,GLOB358,02,박세현,화,17:00,17:50,목,16:00,17:50,S-017,확인됨,#중간기말 #주관식시험 #발표가점 #다국적기업\n2026-2,GLOB358,03,이한나,화,10:00,10:50,목,10:00,11:50,S-017,확인됨,#영어강의 #중간기말 #기말60% #다국적기업\n2026-2,GLOB364,00,주정은,월,17:00,18:50,화,13:00,13:50,S-017,확인됨,#시험없음 #프로젝트평가 #레포트3회 #플립러닝 #혁신경영\n2026-2,GLOB371,01,홍진희,월,10:00,12:50,,,,S-017,확인됨,#중간기말 #대면시험 #레포트 #상법 #회사법\n2026-2,GLOB371,02,홍진희,수,14:00,16:50,,,,S-017,확인됨,#중간기말 #대면시험 #레포트 #상법 #회사법\n2026-2,GLOB451,00,이한나,월,13:00,14:50,화,13:00,13:50,S-017,확인됨,#영어강의 #중간기말 #기말60% #경영전략\n2026-2,GLOB452,00,김도의,금,09:00,11:50,,,,S-017,확인됨,#중간기말 #개인사례발표 #토론중심 #퀴즈 #국제경영\n2026-2,GLOB161,01,노원희,수,11:00,11:50,금,13:00,14:50,S-017,확인됨,#중간기말 #개인과제 #플립러닝 #경영학입문\n2026-2,GLOB161,02,한재용,목,10:00,12:50,,,,S-017,확인됨,#기말비중90% #이론강의 #경영학입문\n2026-2,GLOB161,03,박정아,월,10:00,12:50,,,,S-017,확인됨,#중간기말 #팀사례발표 #개인보고서 #경영학입문\n2026-2,GLOB162,01,한지민,화,11:00,11:50,금,09:00,10:50,S-017,확인됨,#중간기말 #지필시험 #수시과제 #플립러닝 #미시경제\n2026-2,GLOB162,02,한지민,화,12:00,12:50,금,11:00,12:50,S-017,확인됨,#중간기말 #지필시험 #수시과제 #플립러닝 #미시경제\n2026-2,GLOB162,03,박세현,화,12:00,14:50,,,,S-017,확인됨,#중간기말 #주관식시험 #발표가점 #미시경제\n2026-2,GLOB162,04,송봉주,월,15:00,17:50,,,,S-017,확인됨,#중간기말 #출석30% #문제풀이과제 #미시경제\n2026-2,GLOB163,01,권덕희,화,09:00,09:50,수,15:00,16:50,S-017,확인됨,#중간기말 #요약노트허용 #기말과락 #플립러닝 #통계기초\n2026-2,GLOB163,02,권덕희,화,10:00,10:50,수,17:00,18:50,S-017,확인됨,#중간기말 #요약노트허용 #기말과락 #플립러닝 #통계기초\n2026-2,GLOB163,03,이경곤,수,09:00,09:50,목,10:00,11:50,S-017,확인됨,#중간기말 #공식열람가능 #엑셀실습 #통계기초\n2026-2,GLOB163,04,이경곤,수,10:00,10:50,목,12:00,13:50,S-017,확인됨,#중간기말 #공식열람가능 #엑셀실습 #통계기초\n2026-2,GLOB164,01,이동헌,화,15:00,16:50,목,18:00,18:50,S-017,확인됨,#영어강의 #중간기말 #퀴즈 #상대평가 #회계원리\n2026-2,GLOB164,02,정우준,수,16:00,16:50,목,15:00,16:50,S-017,확인됨,#중간기말 #시험비중80% #플립러닝 #회계원리\n2026-2,GLOB164,03,황보영,목,15:00,17:50,,,,S-017,확인됨,#중간기말 #과제25% #출석25% #회계원리\n2026-2,GLOB164,04,도용선,월,12:00,12:50,수,15:00,16:50,S-017,확인됨,#중간기말 #시험비중80% #대면시험 #회계원리\n2026-2,EICI132,00,\"김휘, 천성우, 김승규, 윤진원\",금,15:00,17:50,,,,S-017,확인됨,#시험없음 #팀프로젝트 #PBL #기업연계 #산학멘토\n2026-2,EICI134,00,\"황용하, 안준성, 유재현\",금,15:00,17:50,,,,S-017,확인됨,#시험없음 #팀프로젝트 #CBL #사회문제해결 #지역사회\n2026-2,EICI136,00,\"김상봉, 이기대, 이종현\",금,15:00,17:50,,,,S-017,확인됨,#시험없음 #팀프로젝트 #리빙랩 #사회문제해결 #PBL\n", "graduation": "전공코드,적용시작입학연도,적용종료입학연도,요건구분,필요학점,비고,출처번호,확인상태\nDIGB,2020,2023,총이수학점,130,\"130학점 이상. 제2전공(심화·이중·융합·학생설계 중 택1) 이수 의무, 외국어 요건과 공인영어 성적은 학점 외 요건(별도)\",S-002,확인됨\nDIGB,2020,2023,전공필수학점,15,\"원본은 전공필수 6과목 18학점 표기. 필수 5과목(디지털비즈니스의이해, 데이터베이스설계, 시스템분석및설계, 디지털마케팅, 회계정보의이해[글로벌경영 개설])=15학점. 나머지 1과목(IT기반구조 삭제분)은 전공선택 1과목 수강으로 대체되어 전공선택에 합산\",S-002,추정됨\nDIGB,2020,2023,전공선택학점,30,\"기본전공선택 9과목 27학점 + IT기반구조 대체 전공선택 1과목 3학점. 심화전공선택 6과목 18학점은 별도 요건(제2전공을 심화전공으로 택할 때로 추정, 확인 필요)\",S-002,추정됨\nDIGB,2024,2025,총이수학점,130,\"130학점 이상. 제2전공(심화·이중·융합·학생설계 중 택1) 이수 의무, 외국어 5과목과 공인영어 성적은 학점 외 요건(별도)\",S-005,확인됨\nDIGB,2024,2025,전공필수학점,18,\"전공필수 6과목: 디지털경영수학, 디지털마케팅, 응용경영통계:R을활용한다변량분석, 경영계량분석, 머신러닝, 파이썬을활용한BusinessDataAnalytics\",S-005,확인됨\nDIGB,2024,2025,전공선택학점,27,\"기본전공선택 9과목 27학점. 심화전공선택 6과목 18학점은 별도 요건(제2전공을 심화전공으로 택할 때로 추정, 확인 필요)\",S-005,확인됨\nDIGB,2026,2099,총이수학점,130,\"130학점 이상. 제2전공(심화·이중·융합·학생설계 중 택1) 이수 의무, 외국어 5과목과 공인영어 성적은 학점 외 요건(별도)\",S-006,확인됨\nDIGB,2026,2099,전공필수학점,18,\"전공필수 6과목: 디지털경영수학, 디지털마케팅, 응용경영통계:R을활용한다변량분석, 경영계량분석, 머신러닝, 파이썬을활용한BusinessDataAnalytics\",S-006,확인됨\nDIGB,2026,2099,전공선택학점,27,\"기본전공선택 9과목 27학점. 심화전공선택 6과목 18학점은 별도 요건(제2전공을 심화전공으로 택할 때로 추정, 확인 필요)\",S-006,확인됨\nGLOB,2020,2099,총이수학점,130,\"졸업요건 안내(S-014): 총 130학점 이상, 평점평균 1.75 이상, 제2전공 이수 의무, 영어강의 3과목(학문의기초 포함), 인권과성평등교육, FC 5과목은 학점 외 요건. 2020~2026학번 교육과정표(S-008~S-012)의 전공 학점 구조가 모두 같음\",S-014,확인됨\nGLOB,2020,2099,전공필수학점,21,\"기본전공필수 7과목: 조직행동론, IFRS중급회계Ⅰ, 재무관리, 마케팅, 생산운영관리, 국제경영론, 기업과정보. 2020~2026학번 모두 동일(S-008~S-012)\",S-012,확인됨\nGLOB,2020,2099,전공선택학점,24,기본전공선택 24학점. 심화전공(제2전공을 심화전공으로 택할 때)은 글로벌경영 전공선택 18학점을 추가로 이수(S-014),S-012,확인됨\nGLOB,2020,2099,학문의기초학점,12,\"학문의기초 12학점: 글로벌경영 필수이수(기업과경영 등) + 공통 선택. 2020학번은 전공관련교양(=학문의기초), 학수번호가 다름\",S-012,확인됨\nDIGB,2020,2023,학문의기초학점,6,\"학문의기초(2020학번은 전공관련교양) 2과목 6학점: 스프레드시트활용, 비즈니스프로그래밍. 비즈니스프로그래밍 필수는 2023학번 이후(2022학번 이전은 '규정삭제'로 표기, S-007)\",S-003,확인됨\nDIGB,2024,2025,학문의기초학점,6,\"학문의기초 택2(6학점): 경영통계, 비즈니스프로그래밍, 스프레드시트활용, 회계정보의이해. 비즈니스프로그래밍 필수(공통교양 디지털리터러시입문 대체)\",S-005,확인됨\nDIGB,2026,2099,학문의기초학점,6,\"학문의기초 택2(6학점): 경영통계, 비즈니스프로그래밍, 스프레드시트활용, 회계정보의이해, 기업경제학. 비즈니스프로그래밍 필수(공통교양 디지털리터러시입문 대체)\",S-006,확인됨\n", "recognitions": "과목코드,인정전공코드,인정구분,적용시작입학연도,적용종료입학연도,비고,출처번호,확인상태\nDIGB344,GLOB,전공선택,2026,2099,교수요목(2026학년도) 타과개설 전공인정 목록: 글로벌경영 전공선택으로 인정,S-013,확인됨\nDIGB251,GLOB,전공선택,2026,2099,교수요목(2026학년도) 타과개설 전공인정 목록: 글로벌경영 전공선택으로 인정,S-013,확인됨\nEICI131,GLOB,전공선택,2026,2099,교수요목(2026학년도) 타과개설 전공인정 목록: 글로벌경영 전공선택으로 인정,S-013,확인됨\nEICI133,GLOB,전공선택,2026,2099,교수요목(2026학년도) 타과개설 전공인정 목록: 글로벌경영 전공선택으로 인정,S-013,확인됨\nEICI135,GLOB,전공선택,2026,2099,교수요목(2026학년도) 타과개설 전공인정 목록: 글로벌경영 전공선택으로 인정,S-013,확인됨\nEICI301,GLOB,전공선택,2026,2099,교수요목(2026학년도) 타과개설 전공인정 목록: 글로벌경영 전공선택으로 인정,S-013,확인됨\nEICI302,GLOB,전공선택,2026,2099,교수요목(2026학년도) 타과개설 전공인정 목록: 글로벌경영 전공선택으로 인정,S-013,확인됨\nEICI131,DIGB,전공선택,2020,2099,\"디지털경영 교육과정: 크림슨산학융합원 개설 전공선택 인정(최대 9학점, 인정한도 EICI). 2020~2022학번은 2023학년도 1학기 수강분부터\",S-006,확인됨\nEICI133,DIGB,전공선택,2020,2099,\"디지털경영 교육과정: 크림슨산학융합원 개설 전공선택 인정(최대 9학점, 인정한도 EICI). 2020~2022학번은 2023학년도 1학기 수강분부터\",S-006,확인됨\nEICI135,DIGB,전공선택,2020,2099,\"디지털경영 교육과정: 크림슨산학융합원 개설 전공선택 인정(최대 9학점, 인정한도 EICI). 2020~2022학번은 2023학년도 1학기 수강분부터\",S-006,확인됨\nEICI301,DIGB,전공선택,2020,2099,\"디지털경영 교육과정: 크림슨산학융합원 개설 전공선택 인정(최대 9학점, 인정한도 EICI). 2020~2022학번은 2023학년도 1학기 수강분부터\",S-006,확인됨\nEICI302,DIGB,전공선택,2020,2099,\"디지털경영 교육과정: 크림슨산학융합원 개설 전공선택 인정(최대 9학점, 인정한도 EICI). 2020~2022학번은 2023학년도 1학기 수강분부터\",S-006,확인됨\nGLOB324,DIGB,전공선택,2021,2099,\"디지털경영 교육과정: 글로벌경영전공 개설 과목, 전공선택 인정. 2020~2022학번은 2023학년도 1학기 수강분부터\",S-006,확인됨\nGLOB347,DIGB,전공선택,2021,2099,\"디지털경영 교육과정: 글로벌경영전공 개설 과목, 전공선택 인정. 2020~2022학번은 2023학년도 1학기 수강분부터\",S-006,확인됨\nGLOB341,DIGB,전공선택,2021,2099,\"디지털경영 교육과정: 글로벌경영전공 개설 과목, 전공선택 인정. 2020~2022학번은 2023학년도 1학기 수강분부터\",S-006,확인됨\nGLOB442,DIGB,전공선택,2021,2099,\"디지털경영 교육과정: 글로벌경영전공 개설 과목, 전공선택 인정. 2020~2022학번은 2023학년도 1학기 수강분부터\",S-006,확인됨\nDIGB163,GLOB,학문의기초,2021,2022,글로벌경영 학문의기초 공통 택2 대상 (S-009) / 구 학수번호 DIGB161,S-009,확인됨\nDIGB164,GLOB,학문의기초,2021,2022,글로벌경영 학문의기초 공통 택2 대상 (S-009) / 구 학수번호 DIGB162,S-009,확인됨\nEICI132,DIGB,전공선택,2020,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\nEICI134,DIGB,전공선택,2020,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\nEICI136,DIGB,전공선택,2020,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\nGLOB162,DIGB,학문의기초,2026,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\nGLOB163,DIGB,학문의기초,2024,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\nGLOB164,DIGB,전공필수,2020,2023,20학번도 회계정보의이해는 디지털경영 전공필수 (2026-12-02 팀 확인),S-018,확인됨\nGLOB164,DIGB,학문의기초,2024,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\nGLOB243,DIGB,전공선택,2021,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\nDIGB163,GLOB,학문의기초,2023,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\nDIGB164,GLOB,학문의기초,2023,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\nDIGB441,GLOB,전공선택,2026,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\nEICI132,GLOB,전공선택,2026,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\nEICI134,GLOB,전공선택,2026,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\nEICI136,GLOB,전공선택,2026,2099,학번별 26-2 탭의 타과 인정 열,S-018,확인됨\n", "limits": "그룹코드,그룹명,전공코드,적용시작입학연도,적용종료입학연도,최대인정학점,비고,출처번호,확인상태\nEICI,크림슨산학융합원 개설 과목(학수번호 EICI),DIGB,2020,2099,9,\"디지털경영 교육과정: 크림슨산학융합원 개설 10과목 모두 전공선택으로 인정하되 최대 9학점까지만 인정(기업기술혁신PBL Ⅰ·Ⅱ, 사회혁신CBL Ⅰ·Ⅱ, 사회문제해결리빙랩PBL Ⅰ·Ⅱ, 공감·통찰캡스톤디자인 Ⅰ·Ⅱ, 창의·협업캡스톤디자인 Ⅰ·Ⅱ). 학수번호를 확인한 8과목(EICI131~136, 301, 302)은 전공과목 탭에 인정그룹 EICI로 연결함. 창의·협업캡스톤디자인 Ⅰ·Ⅱ는 학수번호 미확인으로 미연결. 글로벌경영 인정에는 한도가 적힌 자료가 없음\",S-006,확인됨\n", "equivalents": "과목코드,동일과목코드,비고,출처번호,확인상태\n", "sources": "출처번호,자료명,자료유형,위치,기준일,적용대상,검토자,확인상태\nS-001,전공과목목록표(디지털경영전공),교육과정표,디지털경영 폴더: 전공과목목록표.pdf,,2024~2026학번(S-005·S-006의 전공필수 6과목과 일치),,확인됨\nS-002,2020학번 교과과정(디지털경영전공),교육과정표,디지털경영 폴더: 2020학년도.pdf,,2020학번,,확인됨\nS-003,2021~22학번 교과과정(디지털경영전공),교육과정표,디지털경영 폴더: 2021~22학년도.pdf,,2021~2022학번,,확인됨\nS-004,2023학번 이후 졸업요구조건·내규,학사안내,디지털경영 폴더: 2023_.pdf,,2023학번 이후,,확인됨\nS-005,2024~25학번 교육과정(디지털경영전공),교육과정표,디지털경영 폴더: 2024~25학년도.pdf,,2024~2025학번,,확인됨\nS-006,2026학번 이후 교육과정(디지털경영전공),교육과정표,디지털경영 폴더: 2026학년도_.pdf,,2026학번 이후,,확인됨\nS-007,2022학번 이전 졸업요구조건·내규,학사안내,디지털경영 폴더: _2022.pdf,,2022학번 이전,,확인됨\nS-008,\"2020학번 교육과정표(글로벌경영전공, 내국인)\",교육과정표,글로벌경영 폴더: 2020학번 교육과정표 .pdf,,2020학번,,확인됨\nS-009,\"2021~2022학번 교육과정표(글로벌경영전공, 내국인)\",교육과정표,글로벌경영 폴더: 2021~2022학번 교육과정표(융합및글경).pdf,,2021~2022학번,,확인됨\nS-010,\"2023~2024학번 교육과정표(글로벌경영전공, 내국인)\",교육과정표,글로벌경영 폴더: 2023~2024학번 교육과정표(융합및글경).pdf,,2023~2024학번,,확인됨\nS-011,\"2025학번 교육과정표(글로벌경영전공, 내국인)\",교육과정표,글로벌경영 폴더: 2025학번 교육과정표(융합및글경).pdf,,2025학번,,확인됨\nS-012,\"2026학번 교육과정표(글로벌경영전공, 내국인)\",교육과정표,글로벌경영 폴더: 2026학번 교육과정표(융합및글경).pdf,,2026학번,,확인됨\nS-013,\"교수요목(2026학년도, 글로벌경영 개설 교과목·타과개설 전공인정 목록)\",수강편람,글로벌경영 폴더: 교수요목.pdf,,2026학년도,,확인됨\nS-014,글로벌경영전공 졸업요건 안내,학사안내,글로벌경영 폴더: 졸업요건.pdf,,글로벌경영전공(내국인 기준),,확인됨\nS-015,디지털경영전공 20~23학번 전공 교과목(팀 시트 디지털경영 23 탭),기타,컬트 디지털경영 데이터 시트: 디지털경영 23 탭,,2020~2023학번,,추정됨\nS-016,2026학년도 2학기 디지털경영전공 개설 강좌(팀 시트 26-2 탭),기타,\"컬트 종합 데이터 시트: 26-2(20~23학번), 26-2(24~26학번) 탭\",,2026학년도 2학기,,확인됨\nS-017,수강신청시스템 학부 과목조회: 2026학년도 2학기 세종캠퍼스 융합경영학부(디지털경영·글로벌경영) 개설 강좌와 선수과목 표기,기타,\"https://sugang.korea.ac.kr/ 학부 과목조회 (2026학년도 2학기, 세종)\",2026-11-11 00:00:00,2026학년도 2학기,,확인됨\nS-018,CURT 종합 데이터 학번별 26-2 탭(20~26학번),개설강좌표,curt_종합데이터.xlsx,2026-12-02,\"2026-2 개설 과목, 20~26학번\",,확인됨\n"};
+window.CURT_DATA_INFO = {"built": "2026-12-03", "term": "2026-2", "source": "curt_종합데이터.xlsx"};
+
+</script>
+<script>
+/* ── engine.js ── */
+/* CURT 지식 기반 시간표 추천 엔진 — curt_kb_timetable_v2.py와 같은 규칙을 JavaScript로 옮긴 것
+ *   ① 지식 베이스   CSV(과목·개설 강좌·졸업요건·타과인정·인정한도) → KB
+ *   ② 요구사항     학번·학년·이수 과목·학점 범위·공강·선호 과목·교수님 선택 (+ 선택 입력)
+ *   ③ 매칭         filterCourses → scoreCourse → enumerate(백트래킹) → utility(개인 선호)로 고르기
+ *   ④ 설명         추천 이유·제외 이유·안내
+ * 규칙을 바꿀 때는 Python 파일과 이 파일을 함께 고친다. (Python과 결과가 같은지 test_engine.js로 확인)
+ */
+(function (root) {
+  'use strict';
+
+  const DAYS = ['월', '화', '수', '목', '금'];
+  const PERIODS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];        // 1교시 09:00~09:50 … 11교시 19:00~19:50
+  const CAT2REQ = { '전공필수': '전공필수학점', '전공선택': '전공선택학점', '학문의기초': '학문의기초학점' };
+
+  // 우리가 정한 판단 기준 (Python의 WEIGHTS, PREF_WEIGHTS와 같아야 한다)
+  const WEIGHTS = { core: 0.30, grade: 0.20, grad: 0.25, link: 0.15, basket: 0.10 };
+  const PREF_WEIGHTS = {
+    preferred: 1.00,            // 선호 과목
+    prof_like: 0.30,            // 교수님 선택 '선호' 분반
+    upper_year_for_1st: 0.2,    // 1학년에게 3·4학년 권장 과목 점수 배율
+    block3: 0.20,               // 3시간 연속 수업 1과목당
+    b2b: 0.30,                  // 과목 사이 연강 1회당 감점
+    long_gap: 0.10,             // 3시간 이상 공강 1회당 감점
+  };
+  const TOPIC_KEYWORDS = {
+    '데이터·AI': ['데이터', '인공지능', 'AI', '머신러닝', '딥러닝', '파이썬', 'Python', '알고리즘', '추천',
+      '분석', 'BI', '빅데이터', '프로그래밍', '통계', '계량', '텍스트', '비전', '웹', '디지털플랫폼',
+      'LLM', '에이전트', '업무자동화'],
+    '마케팅': ['마케팅', '마케터', '브랜드', '광고', '소비자', '고객', '유통', 'CRM', 'SNS'],
+    '창업·사회혁신': ['창업', '스타트업', '벤처', '사회적기업', '사회문제', '서비스러닝', '사회혁신'],
+    '조직·리더십': ['조직', '리더십', 'HR', '인적자원'],
+    '금융·투자': ['금융', '투자', '퀀트', '회계', '재무'],
+    '디자인·서비스기획': ['디자인', 'UX', '서비스기획', '사용자중심'],
+    '시뮬레이션·모델링': ['시뮬레이션', '모델링'],
+  };
+  const MAX_LEAVES = 3000000;    // 조합이 이보다 많으면 탐색을 멈추고 안내한다 (화면이 멈추지 않도록)
+
+  // Python round(x, 4)와 같은 반올림 (짝수 쪽으로 반올림)
+  function round4(x) {
+    const m = x * 10000, f = Math.floor(m), d = m - f;
+    let r;
+    if (Math.abs(d - 0.5) < 1e-9) r = (f % 2 === 0) ? f : f + 1;
+    else r = Math.round(m);
+    return r / 10000;
+  }
+  function cmpTuple(a, b) {                         // 배열 사전식 비교
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const x = a[i], y = b[i];
+      if (x === y) continue;
+      if (x === undefined) return -1;
+      if (y === undefined) return 1;
+      return x < y ? -1 : 1;
+    }
+    return 0;
+  }
+
+  /* ---------------- CSV ---------------- */
+  function parseCSV(text) {
+    text = (text || '').replace(/^﻿/, '');
+    const rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) {
+        if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+        else cell += ch;
+      } else if (ch === '"') q = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); rows.push(row); row = []; cell = '';
+      } else cell += ch;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    const head = (rows.shift() || []).map((h) => h.trim());
+    return rows.filter((r) => r.some((v) => v.trim() !== ''))
+      .map((r) => Object.fromEntries(head.filter(Boolean).map((h, i) => [h, (r[i] || '').trim()])));
+  }
+  const toInt = (v, d) => { const n = parseInt(parseFloat(v), 10); return Number.isNaN(n) ? d : n; };
+  const toMin = (t) => { const [h, m] = t.split(':'); return (+h) * 60 + (+m); };
+  const inRange = (r, y) => r._from <= y && y <= r._to;
+
+  /* ---------------- ① 지식 베이스 ---------------- */
+  function KB(texts) {
+    const kb = {};
+    const r = (n) => parseCSV(texts[n] || '');
+    kb.programs = r('programs'); kb.courses = r('courses'); kb.prereqs = r('prerequisites');
+    kb.sectionsRaw = r('sections'); kb.graduation = r('graduation'); kb.recognitions = r('recognitions');
+    kb.limits = r('limits'); kb.equivalents = r('equivalents');
+    for (const rows of [kb.courses, kb.graduation, kb.recognitions, kb.limits]) {
+      for (const x of rows) { x._from = toInt(x['적용시작입학연도'], 0); x._to = toInt(x['적용종료입학연도'], 9999); }
+    }
+    for (const c of kb.courses) { c['학점'] = toInt(c['학점'], 3); c['권장학년'] = toInt(c['권장학년'], 0); }
+    kb.errors = [];
+    kb.sections = new Map();                       // "학기|과목코드" → [분반]
+    kb.sectionsRaw.forEach((s, i) => {
+      if (s['확인상태'] === '예시') return;
+      const slots = new Set(), texts2 = [], meets = []; let bad = null;
+      for (const k of ['1', '2']) {
+        const day = s['요일' + k] || '', st = s['시작시각' + k] || '', en = s['종료시각' + k] || '';
+        if (!day && !st && !en) continue;
+        if (!/^\d{1,2}:\d{2}$/.test(st) || !/^\d{1,2}:\d{2}$/.test(en)) { bad = `시각 형식 오류(${st}~${en})`; break; }
+        const a = toMin(st), b = toMin(en);
+        if (!DAYS.includes(day)) bad = `요일 오류(${day})`;
+        else if (b <= a) bad = `종료시각(${en})이 시작시각(${st})보다 빠름`;
+        else if (a % 60 !== 0 || b % 60 !== 50) bad = `50분 수업 단위가 아님(${st}~${en})`;
+        if (bad) break;
+        const ps = PERIODS.filter((p) => a <= (8 + p) * 60 && (8 + p) * 60 + 50 <= b);
+        ps.forEach((p) => slots.add(day + '|' + p));
+        meets.push([day, ps]);
+        texts2.push(day + ps[0] + (ps.length > 1 ? '-' + ps[ps.length - 1] : ''));
+      }
+      if (bad || !slots.size) { kb.errors.push(`sections.csv ${i + 2}행 ${s['과목코드']} ${s['분반']}분반: ${bad || '수업 시간이 없음'}`); return; }
+      const key = s['학기'] + '|' + s['과목코드'];
+      if (!kb.sections.has(key)) kb.sections.set(key, []);
+      kb.sections.get(key).push({
+        code: s['과목코드'], sec: (s['분반'] || '').padStart(2, '0'), slots, meets,
+        text: texts2.join(', ') + '교시', prof: (s['교수명'] || '').trim(),
+        profs: (s['교수명'] || '').split(',').map((x) => x.trim()).filter(Boolean),
+        tags: (s['해시태그'] || '').split(/\s+/).filter((x) => x.startsWith('#')),   // 화면 표시용 (점수에는 쓰지 않음)
+      });
+    });
+    kb.equivGroup = {};
+    for (const e of kb.equivalents) {
+      const a = e['과목코드'], b = e['동일과목코드'];
+      const g = kb.equivGroup[a] || kb.equivGroup[b] || (a < b ? a : b);
+      kb.equivGroup[a] = kb.equivGroup[b] = g;
+    }
+    kb.prereqOf = {}; kb.unlocks = {};
+    for (const p of kb.prereqs) {
+      (kb.prereqOf[p['과목코드']] || (kb.prereqOf[p['과목코드']] = [])).push([p['선수과목코드'], p['구분']]);
+      (kb.unlocks[p['선수과목코드']] || (kb.unlocks[p['선수과목코드']] = [])).push([p['과목코드'], p['구분']]);
+    }
+    kb.courseRow = (code, year) => kb.courses.find((c) => c['과목코드'] === code && inRange(c, year)) || null;
+    kb.limitCap = (group, program, year) => {
+      const l = kb.limits.find((x) => x['그룹코드'] === group && x['전공코드'] === program && inRange(x, year));
+      return l ? toInt(l['최대인정학점'], null) : null;
+    };
+    return kb;
+  }
+
+  function poolFor(kb, program, year) {
+    const pool = new Map();
+    for (const c of kb.courses) {
+      if ((c['전공코드'] === program || c['전공코드'] === 'COMMON') && inRange(c, year)) pool.set(c['과목코드'], { ...c, '인정': '' });
+    }
+    for (const r of kb.recognitions) {
+      if (r['인정전공코드'] !== program || !inRange(r, year) || pool.has(r['과목코드'])) continue;
+      const c = kb.courseRow(r['과목코드'], year);
+      if (c) pool.set(c['과목코드'], { ...c, '교과구분': r['인정구분'] || '전공선택', '인정': c['전공코드'] });
+    }
+    return pool;
+  }
+
+  /* ---------------- ② 요구사항 ---------------- */
+  function makeStudent(o) {
+    const st = {
+      label: '', program: 'DIGB', adm_year: 2023, grade: 1, term: '2026-2', completed: new Set(),
+      max_credits: 18, min_credits: null, off_days: [], off_slots: [], fixed: [], preferred: [],
+      like_profs: [], avoid_profs: [], basket: [], banned: [], assumed: [],
+      prefs: { maximize_credits: false, min_counts: {}, interests: {}, prefer_block3: false, avoid_back_to_back: false },
+      ...o,
+    };
+    st.completed = new Set(st.completed);
+    st.prefs = { maximize_credits: false, min_counts: {}, interests: {}, prefer_block3: false, avoid_back_to_back: false, ...(o.prefs || {}) };
+    if (st.min_credits === null || st.min_credits === undefined) st.min_credits = Math.max(0, st.max_credits - 3);
+    st.blocked = new Set();
+    for (const d of st.off_days) for (const p of PERIODS) st.blocked.add(d + '|' + p);
+    for (const [d, p] of st.off_slots) st.blocked.add(d + '|' + p);
+    return st;
+  }
+
+  function autoCompleted(kb, program, admYear, grade) {
+    const out = new Set();
+    for (const [code, r] of poolFor(kb, program, admYear)) {
+      if ((r['교과구분'] === '전공필수' || r['교과구분'] === '학문의기초') && r['권장학년'] > 0 && r['권장학년'] < grade) out.add(code);
+    }
+    return out;
+  }
+
+  /* ---------------- ③ 매칭: 필터링 ---------------- */
+  function gradProgress(kb, st, pool, extra) {
+    const reqs = {};
+    for (const g of kb.graduation) if (g['전공코드'] === st.program && inRange(g, st.adm_year)) reqs[g['요건구분']] = toInt(g['필요학점'], 0);
+    const have = {}, groupUsed = {};
+    for (const code of [...st.completed, ...(extra || [])]) {
+      const c = pool.get(code);
+      if (!c) continue;
+      const cr = c['학점']; let counted = cr;
+      if (c['인정그룹']) {
+        const cap = kb.limitCap(c['인정그룹'], st.program, st.adm_year);
+        if (cap !== null) counted = Math.max(0, Math.min(cr, cap - (groupUsed[c['인정그룹']] || 0)));
+        groupUsed[c['인정그룹']] = (groupUsed[c['인정그룹']] || 0) + cr;
+      }
+      const req = CAT2REQ[c['교과구분']];
+      if (req) have[req] = (have[req] || 0) + counted;
+      have['총이수학점'] = (have['총이수학점'] || 0) + cr;
+    }
+    return { reqs, have, groupUsed };
+  }
+
+  function filterCourses(kb, st) {
+    const pool = poolFor(kb, st.program, st.adm_year);
+    const semester = st.term.split('-')[1] + '학기';
+    const eligible = [], excluded = [], notices = [];
+    const doneGroups = new Set([...st.completed].filter((c) => kb.equivGroup[c]).map((c) => kb.equivGroup[c]));
+    const banned = new Set(st.banned || []);
+    for (const [code, c] of pool) {
+      const name = c['과목명']; const warn = [];
+      if (st.completed.has(code)) continue;                                   // 규칙 1. 이미 이수
+      if (banned.has(code)) { excluded.push([code, name, '이번 추천에서 직접 뺀 과목']); continue; }
+      const g = kb.equivGroup[code];                                          // 규칙 2. 동일과목 이수
+      if (g && doneGroups.has(g)) {
+        const twin = [...st.completed].find((x) => kb.equivGroup[x] === g);
+        excluded.push([code, name, '동일과목 이수함: ' + twin]); continue;
+      }
+      const pre = kb.prereqOf[code] || [];                                    // 규칙 3. 선수과목
+      const missing = pre.filter(([p, k]) => k === '필수' && !st.completed.has(p)).map(([p]) => p);
+      if (missing.length) { excluded.push([code, name, '필수 선수과목 미이수: ' + missing.join(', ')]); continue; }
+      pre.filter(([p, k]) => k === '권장' && !st.completed.has(p)).forEach(([p]) => warn.push(`권장 선수과목 ${p} 미이수`));
+      const sem = c['개설학기'] || '';                                         // 규칙 4. 이번 학기 개설 강좌
+      let secs = kb.sections.get(st.term + '|' + code) || [];
+      if (!secs.length) {
+        excluded.push([code, name, (sem === '1학기' || sem === '2학기') && sem !== semester ? `이번 학기 미개설: ${sem} 개설` : '이번 학기 개설 강좌 없음']);
+        continue;
+      }
+      const fixed = st.fixed.includes(code), pref = st.preferred.includes(code), strong = fixed || pref;
+      if (st.avoid_profs.length) {                                            // 규칙 5. 교수님 선택에서 체크를 해제한 교수님 수업 제외
+        const kept = secs.filter((x) => !x.profs.some((p) => st.avoid_profs.includes(p)));
+        if (!kept.length && !strong) {
+          excluded.push([code, name, '교수님 선택에서 제외한 교수님 수업: ' + [...new Set(secs.map((x) => x.prof))].sort().join(', ')]);
+          continue;
+        }
+        if (!kept.length) warn.push('선호 과목이라 교수님 선택과 관계없이 넣음');
+        else secs = kept;
+      }
+      let ok = secs.filter((s) => ![...s.slots].some((x) => st.blocked.has(x)));   // 규칙 6. 제외한 요일·시간
+      if (!ok.length && strong) { ok = secs; warn.push((fixed ? '고정' : '선호') + ' 과목이라 제외 시간과 겹쳐도 넣음'); }
+      if (!ok.length) {
+        excluded.push([code, name, '제외한 요일·시간에만 개설']);
+        if (c['교과구분'] === '전공필수' && c['권장학년'] > 0 && c['권장학년'] <= st.grade) {
+          notices.push(`${name}(${c['권장학년']}학년 권장 전공필수)은 ${secs.map((s) => s.text).join(' / ')}에만 열려서, 선택한 공강 조건으로는 넣을 수 없습니다.`);
+        }
+        continue;
+      }
+      if (c['확인상태'] === '추정됨' || c['확인상태'] === '미확인') warn.push('과목 정보 ' + c['확인상태']);
+      eligible.push({ code, course: c, sections: ok.map((s) => ({ ...s })), warn, fixed, preferred: pref, eq: g || code });
+    }
+    for (const [kind, lst] of [['고정', st.fixed], ['선호', st.preferred]]) {
+      for (const f of lst) {
+        if (eligible.some((e) => e.code === f)) continue;
+        const ex = excluded.find((x) => x[0] === f);
+        const why = ex ? ex[2] : '이미 이수했거나 이 학번에게 적용되는 과목이 아님';
+        const nm = pool.has(f) ? pool.get(f)['과목명'] : f;
+        notices.push(`${kind} 과목 ${nm}을(를) 넣을 수 없습니다: ${why}`);
+      }
+    }
+    return { pool, eligible, excluded, notices };
+  }
+
+  /* ---------------- ③ 매칭: 점수화 ---------------- */
+  function sCore(e) {
+    const cat = e.course['교과구분'];
+    const v = ({ '전공필수': 1.0, '학문의기초': 0.6, '전공선택': 0.3 })[cat] !== undefined ? ({ '전공필수': 1.0, '학문의기초': 0.6, '전공선택': 0.3 })[cat] : 0.1;
+    return [v, cat + (e.course['인정'] ? `(${e.course['인정']} 개설, 타과 인정)` : '')];
+  }
+  function sGrade(e, x) {
+    const g = x.st.grade, rec = e.course['권장학년'];
+    if (!rec) return [0.5, null];
+    if (rec <= g) return [1.0, rec === g ? `권장 학년(${rec}학년) 일치` : `${rec}학년 권장 과목(현재 학년 이하)`];   // 현재 학년 이하는 같은 우선도
+    if (rec === g + 1) return [0.4, `다음 학년(${rec}학년) 권장`];
+    return [0.1, `${rec}학년 권장`];
+  }
+  function sGrad(e, x) {
+    const c = e.course, req = CAT2REQ[c['교과구분']];
+    if (!req || !(req in x.reqs)) return [0.0, null];
+    const grp = c['인정그룹'];
+    if (grp) {
+      const cap = x.kb.limitCap(grp, x.st.program, x.st.adm_year);
+      if (cap !== null && (x.groupUsed[grp] || 0) >= cap) {
+        e.warn.push(`인정 한도(${grp} ${cap}학점) 도달: 졸업요건에 반영 안 됨`);
+        return [0.0, null];
+      }
+    }
+    const left = x.reqs[req] - (x.have[req] || 0);
+    if (left <= 0) return [0.0, null];
+    return [1.0, `${req.replace('학점', '')} ${left}학점 남음`];
+  }
+  function sLink(e, x) {
+    const nxt = (x.kb.unlocks[e.code] || []).filter(([n]) => x.pool.has(n) && !x.st.completed.has(n));
+    if (!nxt.length) return [0.0, null];
+    const v = nxt.reduce((s, [, k]) => s + (k === '필수' ? 1.0 : 0.5), 0);
+    return [Math.min(1.0, v / 2), `후속 과목(${nxt.map(([n]) => x.pool.get(n)['과목명']).join(', ')})의 선수과목`];
+  }
+  function sBasket(e, x) { return x.st.basket.includes(e.code) ? [1.0, '장바구니'] : [0.0, null]; }
+  const SCORERS = { core: sCore, grade: sGrade, grad: sGrad, link: sLink, basket: sBasket };
+
+  function scoreCourse(e, x) {
+    let total = 0; const reasons = [];
+    for (const [key, fn] of Object.entries(SCORERS)) {
+      const w = WEIGHTS[key] || 0;
+      if (!w) continue;
+      const [v, why] = fn(e, x);
+      total += w * v;
+      if (why) reasons.push(why);
+    }
+    const st = x.st, rec = e.course['권장학년'];
+    if (st.grade === 1 && rec >= 3) {
+      total *= PREF_WEIGHTS.upper_year_for_1st;
+      reasons.push(`1학년에게 ${rec}학년 과목이라 점수 ×${PREF_WEIGHTS.upper_year_for_1st}`);
+    }
+    if (e.preferred) { total += PREF_WEIGHTS.preferred; reasons.unshift('선호 과목'); }
+    for (const s of e.sections) s.bonus = s.profs.some((p) => st.like_profs.includes(p)) ? PREF_WEIGHTS.prof_like : 0.0;
+    const liked = [...new Set(e.sections.flatMap((s) => s.profs.filter((p) => st.like_profs.includes(p))))].sort();
+    if (liked.length) reasons.push('선호 교수님(' + liked.join(', ') + ')');
+    e.score = round4(total);
+    e.reasons = reasons;
+    e.grad_hit = sGrad({ ...e, warn: [] }, x)[0] > 0;
+    return e;
+  }
+
+  function topicsOf(name, tags) {
+    const low = (name + ' ' + (tags || '')).toLowerCase();
+    return Object.entries(TOPIC_KEYWORDS).filter(([, kws]) => kws.some((k) => low.includes(k.toLowerCase()))).map(([t]) => t);
+  }
+
+  /* ---------------- ③ 매칭: 시간표 조합 (백트래킹) ---------------- */
+  function enumerateTimetables(cands0, st, minCredits) {
+    const minCr = minCredits === undefined ? st.min_credits : minCredits;
+    const cands = cands0.map((e, i) => [e, i])
+      .sort((a, b) => ((a[0].fixed ? 0 : 1) - (b[0].fixed ? 0 : 1)) || (b[0].score - a[0].score) || (a[1] - b[1]))
+      .map(([e]) => e);
+    const n = cands.length, suffix = new Array(n + 1).fill(0);
+    for (let i = n - 1; i >= 0; i--) suffix[i] = suffix[i + 1] + cands[i].course['학점'];
+    const plans = []; let best = 0, truncated = false;
+    const used = new Set(), eqs = new Set(), chosen = [];
+    (function dfs(i, cr) {
+      if (truncated) return;
+      if (cr + suffix[i] < minCr) return;
+      if (i === n) {
+        best = Math.max(best, cr);
+        plans.push(chosen.slice());
+        if (plans.length >= MAX_LEAVES) truncated = true;
+        return;
+      }
+      const e = cands[i], c = e.course['학점'];
+      if (cr + c <= st.max_credits && !eqs.has(e.eq)) {
+        for (const s of e.sections) {
+          let clash = false;
+          for (const x of s.slots) if (used.has(x)) { clash = true; break; }
+          if (clash) continue;
+          chosen.push([e, s]); s.slots.forEach((x) => used.add(x)); eqs.add(e.eq);
+          dfs(i + 1, cr + c);
+          chosen.pop(); s.slots.forEach((x) => used.delete(x)); eqs.delete(e.eq);
+        }
+      }
+      if (!e.fixed) dfs(i + 1, cr);
+    })(0, 0);
+    return { plans: plans.map((p) => summarize(p, st.basket)), best, truncated };
+  }
+
+  function summarize(plan, basket) {
+    const days = new Set(); plan.forEach(([, s]) => s.slots.forEach((x) => days.add(x.split('|')[0])));
+    return {
+      items: plan,
+      key: plan.map(([e]) => e.code).sort().join(','),
+      credits: plan.reduce((t, [e]) => t + e.course['학점'], 0),
+      score: round4(plan.reduce((t, [e, s]) => t + e.score + (s.bonus || 0), 0)),
+      days: days.size,
+      cart: plan.filter(([e]) => basket.includes(e.code)).length,
+      grad: plan.reduce((t, [e]) => t + (e.grad_hit ? e.course['학점'] * (e.course['교과구분'] === '전공필수' ? 2 : 1) : 0), 0),
+    };
+  }
+
+  /* ---------------- ③ 매칭: 개인 선호로 고르기 ---------------- */
+  function planFeatures(plan) {
+    const byDay = {}; let block3 = 0;
+    for (const [e, s] of plan.items) {
+      if (s.meets.some(([, ps]) => ps.length >= 3)) block3 += 1;
+      for (const [d, ps] of s.meets) (byDay[d] || (byDay[d] = [])).push([ps[0], ps[ps.length - 1], e.code]);
+    }
+    let b2b = 0, longGap = 0;
+    for (const d of Object.keys(byDay)) {
+      const ms = byDay[d].sort(cmpTuple);
+      for (let i = 0; i + 1 < ms.length; i++) {
+        const [, a1, ca] = ms[i], [b0, , cb] = ms[i + 1], gap = b0 - a1 - 1;
+        if (ca !== cb && gap === 0) b2b += 1;
+        else if (gap >= 3) longGap += 1;
+      }
+    }
+    return { days: Object.keys(byDay).length, b2b, long_gap: longGap, block3, day_list: DAYS.filter((d) => byDay[d]) };
+  }
+
+  function utility(plan, st) {
+    const pf = st.prefs, f = planFeatures(plan);
+    let u = plan.score; const why = [`과목 점수 합 ${plan.score.toFixed(2)}`];
+    if (Object.keys(pf.interests).length) {
+      let add = 0;
+      for (const [e] of plan.items) for (const t of e.topics) add += pf.interests[t] || 0;
+      u += add; why.push(`분야 선호 ${add >= 0 ? '+' : ''}${add.toFixed(2)}`);
+    }
+    if (pf.prefer_block3) {
+      u += PREF_WEIGHTS.block3 * f.block3;
+      why.push(`3시간 연속 수업 ${f.block3}개 +${(PREF_WEIGHTS.block3 * f.block3).toFixed(2)}`);
+    }
+    if (pf.avoid_back_to_back) {
+      const pen = PREF_WEIGHTS.b2b * f.b2b + PREF_WEIGHTS.long_gap * f.long_gap;
+      u -= pen; why.push(`연강 ${f.b2b}회·긴 공강 ${f.long_gap}회 -${pen.toFixed(2)}`);
+    }
+    const ur = round4(u);
+    return { key: [pf.maximize_credits ? plan.credits : 0, ur, -f.days, -f.b2b], u: ur, f, why };
+  }
+
+  /* 분기 한정(branch and bound): 점수가 가장 높은 '과목 구성이 다른' 조합 k개만 남긴다.
+   * 모든 조합을 만든 뒤 정렬해서 고르는 것과 결과가 같다 (Python search_top과 같은 순서·같은 규칙). */
+  function searchTop(cands0, st, k) {
+    const pf = st.prefs;
+    const cands = cands0.map((e, i) => [e, i])
+      .sort((a, b) => ((a[0].fixed ? 0 : 1) - (b[0].fixed ? 0 : 1)) || (b[0].score - a[0].score) || (a[1] - b[1]))
+      .map(([e]) => e);
+    const n = cands.length, b3 = pf.prefer_block3 ? PREF_WEIGHTS.block3 : 0;
+    const extra = (e, s) => {
+      const bonus = b3 && s.meets.some(([, ps]) => ps.length >= 3) ? b3 : 0;
+      return e.score + (s.bonus || 0) + e.topics.reduce((t, x) => t + (pf.interests[x] || 0), 0) + bonus;
+    };
+    const suffix = new Array(n + 1).fill(0);
+    for (let i = n - 1; i >= 0; i--) suffix[i] = suffix[i + 1] + cands[i].course['학점'];
+    const bestX = cands.map((e) => Math.max(0, e.sections.reduce((m, s) => Math.max(m, extra(e, s)), 0)));
+    // 남은 과목 중 점수 상한이 큰 순서의 누적합, 남은 과목의 최소 학점: 남은 학점으로 넣을 수 있는 과목 수만큼만 더한다
+    const prefix = [], minC = [];
+    for (let i = 0; i <= n; i++) {
+      const xs = bestX.slice(i).sort((a, b) => b - a), acc = [0];
+      xs.forEach((v) => acc.push(acc[acc.length - 1] + v));
+      prefix.push(acc);
+      minC.push(Math.min(...cands.slice(i).map((e) => e.course['학점']), Infinity) || 1);
+    }
+    const upper = (i, cr) => prefix[i][Math.min(n - i, Math.max(0, Math.floor((st.max_credits - cr) / (isFinite(minC[i]) ? minC[i] : 1))))];
+    const top = []; let seq = 0, nAll = 0, nOk = 0, truncated = false;
+    const worst = () => {
+      let w = 0;
+      for (let j = 1; j < top.length; j++) {
+        const c = cmpTuple(top[j].key, top[w].key);
+        if (c < 0 || (c === 0 && top[j].seq > top[w].seq)) w = j;
+      }
+      return w;
+    };
+    const used = new Set(), eqs = new Set(), chosen = [];
+    (function dfs(i, cr, add) {
+      if (truncated) return;
+      if (cr + suffix[i] < st.min_credits) return;
+      if (top.length >= k) {
+        const crb = pf.maximize_credits ? Math.min(st.max_credits, cr + suffix[i]) : 0;
+        if (cmpTuple([crb, add + upper(i, cr) + 1e-4, Infinity, Infinity], top[worst()].key) < 0) return;
+      }
+      if (i === n) {
+        nAll += 1;
+        if (nAll >= MAX_LEAVES) truncated = true;
+        const p = summarize(chosen.slice(), st.basket);
+        if (!Object.entries(pf.min_counts).every(([cat, m]) => p.items.filter(([e]) => e.course['교과구분'] === cat).length >= m)) return;
+        nOk += 1; seq += 1;
+        const u = utility(p, st);
+        const j = top.findIndex((t) => t.p.key === p.key);
+        if (j >= 0) { if (cmpTuple(u.key, top[j].key) > 0) top[j] = { key: u.key, seq, u, p }; }
+        else if (top.length < k) top.push({ key: u.key, seq, u, p });
+        else { const w = worst(); if (cmpTuple(u.key, top[w].key) > 0) top[w] = { key: u.key, seq, u, p }; }
+        return;
+      }
+      const e = cands[i], c = e.course['학점'];
+      if (cr + c <= st.max_credits && !eqs.has(e.eq)) {
+        for (const s of e.sections) {
+          let clash = false;
+          for (const x of s.slots) if (used.has(x)) { clash = true; break; }
+          if (clash) continue;
+          chosen.push([e, s]); s.slots.forEach((x) => used.add(x)); eqs.add(e.eq);
+          dfs(i + 1, cr + c, add + extra(e, s));
+          chosen.pop(); s.slots.forEach((x) => used.delete(x)); eqs.delete(e.eq);
+        }
+      }
+      if (!e.fixed) dfs(i + 1, cr, add);
+    })(0, 0, 0);
+    top.sort((a, b) => cmpTuple(b.key, a.key) || (a.seq - b.seq));
+    return { picked: top.map((t) => [t.u, t.p]), nAll, nOk, truncated };
+  }
+
+  /* 최소 학점 조건 없이 시간이 겹치지 않게 넣을 수 있는 최대 학점 (추천이 없을 때 안내용) */
+  function maxCreditsPossible(cands0, st) {
+    const cands = cands0.map((e, i) => [e, i])
+      .sort((a, b) => ((a[0].fixed ? 0 : 1) - (b[0].fixed ? 0 : 1)) || (b[0].score - a[0].score) || (a[1] - b[1]))
+      .map(([e]) => e);
+    const n = cands.length, suffix = new Array(n + 1).fill(0);
+    for (let i = n - 1; i >= 0; i--) suffix[i] = suffix[i + 1] + cands[i].course['학점'];
+    let best = 0; const used = new Set(), eqs = new Set();
+    (function dfs(i, cr) {
+      if (i < n && cr + suffix[i] <= best) return;
+      if (i === n) { best = Math.max(best, cr); return; }
+      const e = cands[i], c = e.course['학점'];
+      if (cr + c <= st.max_credits && !eqs.has(e.eq)) {
+        for (const s of e.sections) {
+          let clash = false;
+          for (const x of s.slots) if (used.has(x)) { clash = true; break; }
+          if (clash) continue;
+          s.slots.forEach((x) => used.add(x)); eqs.add(e.eq);
+          dfs(i + 1, cr + c);
+          s.slots.forEach((x) => used.delete(x)); eqs.delete(e.eq);
+        }
+      }
+      if (!e.fixed) dfs(i + 1, cr);
+    })(0, 0);
+    return best;
+  }
+
+  function predict(kb, st, nAlt) {
+    nAlt = nAlt === undefined ? 2 : nAlt;
+    const { pool, eligible, excluded, notices } = filterCourses(kb, st);
+    const gp = gradProgress(kb, st, pool);
+    const x = { kb, st, pool, reqs: gp.reqs, have: gp.have, groupUsed: gp.groupUsed };
+    const pf = st.prefs;
+    for (const e of eligible) {
+      scoreCourse(e, x);
+      e.topics = topicsOf(e.course['과목명'], e.course['해시태그']);
+      const pref = e.topics.reduce((t, k) => t + (pf.interests[k] || 0), 0);
+      if (pref) e.reasons.push(`분야 선호(${e.topics.join('·')}) ${pref >= 0 ? '+' : ''}${pref.toFixed(1)}`);
+    }
+    let sr = searchTop(eligible, st, nAlt + 1);
+    let maxCredits = sr.picked.length ? null : maxCreditsPossible(eligible, st);   // 실패 원인 안내용
+    // 후보 과목이 모자라 최소 학점을 못 채우는 경우(예: 졸업 직전 4학년): 가능한 최대 학점으로 낮춰 다시 찾는다
+    let relaxed = null;
+    if (!sr.picked.length && maxCredits > 0 && maxCredits < st.min_credits) {
+      const sr2 = searchTop(eligible, { ...st, min_credits: maxCredits }, nAlt + 1);
+      if (sr2.picked.length) { sr = sr2; relaxed = maxCredits; maxCredits = null; }
+    }
+    return { eligible, excluded, notices, n_plans: sr.nAll, n_ok: sr.nOk, picked: sr.picked, reqs: gp.reqs,
+      have: gp.have, pool, truncated: sr.truncated, maxCredits, relaxed };
+  }
+
+
+  const api = { DAYS, PERIODS, WEIGHTS, PREF_WEIGHTS, TOPIC_KEYWORDS, KB, poolFor, makeStudent, autoCompleted,
+    filterCourses, gradProgress, predict, planFeatures, topicsOf, parseCSV };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.CurtEngine = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ── app2.js ── */
+/* CURT 시간표 추천 — 새 디자인 화면 (수강 추천 도우미 형식)
+ * 추천 로직·입력 규칙은 app.js와 같다 (engine.js의 predict를 그대로 부른다). 바뀐 것은 배치와 그리는 방식뿐. */
+(function () {
+  'use strict';
+  const E = window.CurtEngine;
+  const kb = E.KB(window.CURT_DATA);
+  const INFO = window.CURT_DATA_INFO || {};
+  const TERM = INFO.term || '2026-2';
+  const YEARS = [2020, 2021, 2022, 2023, 2024, 2025, 2026];
+  const DIGB_PROFS = ['강현구', '나병수', '노그림', '이윤혜', '이예령', '유재현', '윤태섭', '주정은', '정민혁'];
+  const PROGRAMS = { DIGB: '디지털경영전공', GLOB: '글로벌경영전공' };
+  const ORG = { DIGB: '디지털경영', GLOB: '글로벌경영', EICI: '크림슨산학융합원' };
+  // 시간표 블록 색 (크림슨 계열, 흰 글씨가 잘 보이는 진한 색)
+  const COLORS = ['#8b0029', '#6b2a5e', '#7a4a2e', '#4f3a78', '#9a3b3b', '#335a7a', '#6b5a22', '#2e6b5a', '#8a3f6a', '#5a4a4a'];
+  const PLAN_NAMES = ['예상 시간표', '대안 1', '대안 2'];
+  const STORE = 'curt-form-v3';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const secsOf = (code) => kb.sections.get(TERM + '|' + code) || [];
+  const offered = (code) => kb.sections.has(TERM + '|' + code);
+  const hm = (p, end) => `${8 + p}:${end ? '50' : '00'}`;
+
+  // ── 입력 상태 (app.js와 같음) ─────────────────────────────
+  const S = {
+    program: '', adm: '', grade: '', minc: 12, maxc: 18,
+    done: new Set(),
+    offDays: new Set(),
+    pref: new Set(),
+    profOff: new Set(),
+    no1: false, blocked: new Set(), maxcr: false, mincnt: 0,
+    topics: {}, block3: false, nob2b: false,
+    banned: [],
+  };
+  let lastResult = null, sel = 0, filter = '전체', ghost = null;
+
+  function save() {
+    try {
+      localStorage.setItem(STORE, JSON.stringify({ ...S, done: [...S.done], offDays: [...S.offDays], pref: [...S.pref], blocked: [...S.blocked], profOff: [...S.profOff] }));
+    } catch (e) { /* 저장 안 되는 환경이면 무시 */ }
+  }
+  function changed() {
+    save(); renderNav(); if (lastResult) $('dirty').hidden = false;
+    // 안내가 떠 있으면 지금 입력으로 다시 확인해 고쳐진 안내는 바로 지운다
+    if (!$('err').hidden) { const v = validate(); const m = Array.isArray(v) ? v[0] : v; $('err').textContent = m; $('err').hidden = !m; }
+  }
+
+  // ── 상단 메뉴 (이미 들은 과목 · 공강 요일 · 교수님 선택 · 선호 과목 · 추가 조건) ──
+  // 메뉴를 누르면 머리띠 아래에 그 칸이 열린다. 한 번에 하나만 열리고, 같은 메뉴를 다시 누르거나 [닫기]·Esc로 닫는다.
+  const MENUS = ['done', 'off', 'prof', 'pref', 'opt'];
+  function openMenu(name, focus) {
+    for (const m of MENUS) {
+      const on = m === name;
+      $('mp-' + m).hidden = !on;
+      document.querySelector(`[data-menu="${m}"]`).setAttribute('aria-expanded', on ? 'true' : 'false');
+    }
+    if (!name) { if (ghost) { ghost = null; renderTT(); } return; }
+    if (focus) { const first = $('mp-' + name).querySelector('input, button:not(.mclose)'); if (first) first.focus({ preventScroll: true }); }
+    $('mp-' + name).scrollIntoView({ block: 'nearest' });
+  }
+  function renderNav() {
+    // 고른 것이 있을 때만 작게 보여 준다 (아직 안 고른 항목은 표시 없음)
+    const set = (id, text) => { $(id).textContent = text; };
+    set('nb-done', S.done.size ? `${S.done.size}과목` : '없음');
+    set('nb-off', S.offDays.size ? [...S.offDays].sort((a, b) => E.DAYS.indexOf(a) - E.DAYS.indexOf(b)).join('·') : '없음');
+    set('nb-prof', S.profOff.size ? `${S.profOff.size}명 제외` : '');
+    set('nb-pref', S.pref.size ? `${S.pref.size}과목` : '없음');
+    const nOpt = [S.no1, S.maxcr, S.mincnt > 0, S.block3, S.nob2b, S.blocked.size > 0].filter(Boolean).length
+      + Object.values(S.topics).filter((v) => v && v !== 'none').length;
+    set('nb-opt', nOpt ? `${nOpt}개` : '');
+  }
+  function load() {
+    try {
+      const v = JSON.parse(localStorage.getItem(STORE) || 'null');
+      if (!v) return;
+      Object.assign(S, v, { done: new Set(v.done), offDays: new Set(v.offDays), pref: new Set(v.pref), blocked: new Set(v.blocked), profOff: new Set(v.profOff || []), banned: [] });
+    } catch (e) { /* 무시 */ }
+  }
+
+  // ── 과목 목록 ─────────────────────────────────────────────
+  function pool() { return S.program && S.adm ? E.poolFor(kb, S.program, +S.adm) : new Map(); }
+  function src(c) { return c['인정'] ? `${ORG[c['인정']] || c['인정']} 개설` : ''; }
+  function nameOf(code) { const c = kb.courses.find((x) => x['과목코드'] === code); return c ? c['과목명'] : code; }
+
+  function renderDone() {
+    const box = $('done-list');
+    $('done-count').textContent = S.done.size ? `${S.done.size}과목 체크` : '없음';
+    if (!S.program || !S.adm || !S.grade) {
+      box.innerHTML = '';
+      $('done-hint').textContent = S.program ? '먼저 학번/학년을 입력해주세요' : '먼저 전공/학번/학년을 입력해주세요';
+      $('done-hint').classList.add('alert'); return;
+    }
+    $('done-hint').classList.remove('alert');
+    $('done-hint').textContent = `${PROGRAMS[S.program]} ${S.adm}학번 교육과정 기준입니다. 들은 과목을 모두 체크하세요.`;
+    const q = $('done-q').value.trim().toLowerCase();
+    const groups = { '전공필수': [], '학문의기초': [], '전공선택': [] };
+    for (const c of pool().values()) {
+      if (!groups[c['교과구분']]) continue;
+      if (q && !(c['과목명'] + c['과목코드']).toLowerCase().includes(q)) continue;
+      groups[c['교과구분']].push(c);
+    }
+    box.innerHTML = Object.entries(groups).filter(([, l]) => l.length).map(([cat, list]) => {
+      list.sort((a, b) => (a['권장학년'] - b['권장학년']) || a['과목코드'].localeCompare(b['과목코드']));
+      return `<div class="yr">${cat} ${list.length}</div>` + list.map((c) =>
+        `<label class="check"><input type="checkbox" data-done="${esc(c['과목코드'])}"${S.done.has(c['과목코드']) ? ' checked' : ''}>` +
+        `<span>${esc(c['과목명'])}<span class="code">${esc(c['과목코드'])}${c['권장학년'] ? ' · ' + c['권장학년'] + '학년 권장' : ''}${src(c) ? ' · ' + esc(src(c)) : ''}</span></span></label>`).join('');
+    }).join('') || '<p class="hint">찾는 과목이 없습니다.</p>';
+  }
+
+  // 상단 [선호 과목] 메뉴의 과목 목록 (수강 가능 과목 형식)
+  function prefCands() {
+    return [...pool().values()].filter((c) => offered(c['과목코드']) && !S.done.has(c['과목코드']))
+      .sort((a, b) => (a['권장학년'] - b['권장학년']) || a['과목코드'].localeCompare(b['과목코드']));
+  }
+  function renderPref() {
+    const box = $('pref-list');
+    if (!S.program || !S.adm) {
+      $('cand-count').textContent = ''; $('cand-filters').innerHTML = '';
+      box.innerHTML = `<li class="cand-empty alert">${S.program ? '먼저 학번을 입력해주세요' : '먼저 전공/학번을 입력해주세요'}</li>`; return;
+    }
+    const all = prefCands();
+    for (const p of [...S.pref]) if (!all.some((c) => c['과목코드'] === p)) S.pref.delete(p);
+    const cats = { '전체': all.length, '전공필수': 0, '학문의기초': 0, '전공선택': 0, '타과 인정': 0, '선호': S.pref.size };
+    for (const c of all) { cats[c['교과구분']] = (cats[c['교과구분']] || 0) + 1; if (c['인정']) cats['타과 인정'] += 1; }
+    if (!cats[filter] && filter !== '전체') filter = '전체';
+    $('cand-filters').innerHTML = Object.entries(cats).filter(([k, n]) => n || k === '전체')
+      .map(([k, n]) => `<button type="button" class="chip${filter === k ? ' on' : ''}" data-filter="${k}">${k} ${n}</button>`).join('');
+    const q = $('cand-q').value.trim().toLowerCase();
+    const list = all.filter((c) => (filter === '전체' || c['교과구분'] === filter || (filter === '타과 인정' && c['인정']) || (filter === '선호' && S.pref.has(c['과목코드'])))
+      && (!q || (c['과목명'] + c['과목코드']).toLowerCase().includes(q)));
+    $('cand-count').textContent = `${all.length}과목`;
+    box.innerHTML = list.map((c) => {
+      const code = c['과목코드'], on = S.pref.has(code);
+      const secs = secsOf(code).map((s) => `${s.sec}분반 ${s.prof} ${s.text}`).join(' / ');
+      return `<li class="cand${on ? ' picked' : ''}" data-cand="${esc(code)}">` +
+        `<div class="cand-top"><b>${esc(c['과목명'])}</b><small>${esc(code)}</small>` +
+        `<span class="tag${c['교과구분'] === '전공필수' ? ' req' : ''}">${esc(c['교과구분'])}</span><span class="tag">${c['학점']}학점</span>` +
+        (c['인정'] ? `<span class="tag rec">${esc(src(c))}</span>` : '') + '</div>' +
+        `<div class="cand-sub">${c['권장학년'] ? c['권장학년'] + '학년 권장 · ' : ''}${esc(secs)}</div>` +
+        `<div><button type="button" class="btn${on ? ' on' : ''}" data-pref="${esc(code)}" aria-pressed="${on}">${on ? '선호 ✓' : '선호'}</button></div></li>`;
+    }).join('') || '<li class="cand-empty">찾는 과목이 없습니다.</li>';
+  }
+
+  function profRow(name, courses) {
+    return `<label class="check"><input type="checkbox" data-prof="${esc(name)}"${S.profOff.has(name) ? '' : ' checked'}>` +
+      `<span>${esc(name)}<span class="code">${esc(courses.join(', '))}</span></span></label>`;
+  }
+  function renderProfs() {
+    const byProf = {};
+    for (const c of pool().values()) for (const s of secsOf(c['과목코드'])) for (const p of s.profs) (byProf[p] || (byProf[p] = new Set())).add(c['과목명']);
+    const prog = S.program || 'DIGB', ready = S.program && S.adm, own = new Set();
+    for (const [, list] of kb.sections) for (const s of list) if (s.code.startsWith(prog)) for (const p of s.profs) {
+      own.add(p);
+      if (!ready) (byProf[p] || (byProf[p] = new Set())).add(nameOf(s.code));
+    }
+    const order = prog === 'DIGB' ? DIGB_PROFS.concat([...own].filter((p) => !DIGB_PROFS.includes(p)).sort((a, b) => a.localeCompare(b, 'ko')))
+      : [...own].sort((a, b) => a.localeCompare(b, 'ko'));
+    const main = order.filter((p) => byProf[p]);
+    $('profs').innerHTML = main.map((p) => profRow(p, [...(byProf[p] || [])])).join('') || '<p class="hint">전공과 학번을 먼저 고르세요.</p>';
+    const rest = Object.keys(byProf).filter((p) => !main.includes(p)).sort((a, b) => a.localeCompare(b, 'ko'));
+    $('profs-more').innerHTML = rest.map((p) => profRow(p, [...byProf[p]])).join('');
+    $('profs-more-box').hidden = !rest.length;
+    $('prof-count').textContent = S.profOff.size ? `${S.profOff.size}명 제외` : '모두 체크';
+  }
+
+  function renderStatic() {
+    $('adm').innerHTML = '<option value="">선택</option>' + YEARS.map((y) => `<option value="${y}">${y}학번</option>`).join('');
+    $('offdays').innerHTML = E.DAYS.map((d) => `<label class="chip"><input type="checkbox" data-off="${d}">${d}</label>`).join('');
+    $('topics').innerHTML = Object.keys(E.TOPIC_KEYWORDS).map((t) =>
+      `<div class="topic"><span>${esc(t)}</span><span class="seg" role="radiogroup" aria-label="${esc(t)}">` +
+      ['like:관심', 'none:보통', 'dislike:관심 없음'].map((x) => {
+        const [k, l] = x.split(':');
+        return `<label class="${k === 'dislike' ? 'no' : ''}"><input type="radio" name="t-${esc(t)}" data-topic="${esc(t)}" value="${k}">${l}</label>`;
+      }).join('') + '</span></div>').join('');
+    $('data-info').textContent = INFO.built ? `데이터: ${INFO.source || 'CURT 종합 데이터'} (${INFO.built} 반영) · ${TERM} 개설 강좌 기준` : '';
+    $('tt-sub').textContent = INFO.built ? `개설 강좌 기준일 ${INFO.built}` : '';
+  }
+
+  function syncForm() {
+    $('program').value = S.program; $('adm').value = S.adm; $('grade').value = S.grade; $('minc').value = S.minc; $('maxc').value = S.maxc;
+    document.querySelectorAll('[data-off]').forEach((x) => { x.checked = S.offDays.has(x.dataset.off); });
+    $('no1').checked = S.no1; $('maxcr').checked = S.maxcr; $('mincnt').value = S.mincnt;
+    $('block3').checked = S.block3; $('nob2b').checked = S.nob2b;
+    document.querySelectorAll('[data-topic]').forEach((r) => { r.checked = (S.topics[r.dataset.topic] || 'none') === r.value; });
+    renderDone(); renderPref(); renderProfs(); renderTT(); renderNav();
+  }
+
+  // ── 예시 조건: 화면에서는 뺐고, 결과 확인용으로만 남김 (window.CURT_example(번호)) ──
+  const AVOID = ['유재현', '나병수'];
+  const PRESETS = [
+    { program: 'DIGB', label: '디지털경영 예시 1: 23학번 2학년 · 학점 최대 · 금 공강', adm: 2023, grade: 2, minc: 12, maxc: 22, offDays: ['금'], no1: true, pref: ['DIGB241', 'DIGB174'], prof: AVOID, maxcr: true },
+    { program: 'DIGB', label: '디지털경영 예시 2: 23학번 2학년 · 예시 1 + 월 5~7교시 제외', adm: 2023, grade: 2, minc: 12, maxc: 22, offDays: ['금'], no1: true, pref: ['DIGB241'], prof: AVOID, maxcr: true, extraDone: ['DIGB174'], blocked: ['월|5', '월|6', '월|7'] },
+    { program: 'DIGB', label: '디지털경영 예시 3: 23학번 3학년 · 데이터·AI 관심 · 15~20학점', adm: 2023, grade: 3, minc: 15, maxc: 20, no1: true, prof: AVOID, extraDone: ['DIGB174', 'DIGB368'], topics: { '데이터·AI': 'like', '마케팅': 'dislike' } },
+    { program: 'DIGB', label: '디지털경영 예시 4: 23학번 4학년 · 전공선택 4과목 · 월·금 공강', adm: 2023, grade: 4, minc: 12, maxc: 12, offDays: ['월', '금'], no1: true, prof: AVOID, extraDone: ['DIGB174', 'DIGB368', 'DIGB243'], mincnt: 4, block3: true, nob2b: true },
+    { program: 'DIGB', label: '디지털경영 예시 5: 26학번 1학년 · 9~12학점 · 금 공강', adm: 2026, grade: 1, minc: 9, maxc: 12, offDays: ['금'], no1: true, pref: ['DIGB174', 'DIGB171'] },
+    { program: 'GLOB', label: '글로벌경영 예시 1: 24학번 2학년 · 15~18학점 · 금 공강', adm: 2024, grade: 2, minc: 15, maxc: 18, offDays: ['금'], no1: true },
+    { program: 'GLOB', label: '글로벌경영 예시 2: 23학번 3학년 · 12~18학점 · 금융·투자 관심', adm: 2023, grade: 3, minc: 12, maxc: 18, topics: { '금융·투자': 'like' } },
+  ];
+  function applyPreset(i) {
+    const p = PRESETS[i];
+    const done = E.autoCompleted(kb, p.program, p.adm, p.grade);
+    (p.extraDone || []).forEach((c) => done.add(c));
+    Object.assign(S, {
+      program: p.program, adm: String(p.adm), grade: String(p.grade), minc: p.minc, maxc: p.maxc,
+      done, offDays: new Set(p.offDays || []),
+      pref: new Set(p.pref || []), profOff: new Set(p.prof || []),
+      no1: !!p.no1, blocked: new Set(p.blocked || []), maxcr: !!p.maxcr, mincnt: p.mincnt || 0,
+      topics: { ...(p.topics || {}) }, block3: !!p.block3, nob2b: !!p.nob2b, banned: [],
+    });
+    syncForm(); save();
+  }
+
+  // ── 입력 이벤트 ─────────────────────────────────────────
+  function toggleOffDay(d) {
+    S.offDays.has(d) ? S.offDays.delete(d) : S.offDays.add(d);
+    syncForm(); changed();
+  }
+  function bind() {
+    $('program').addEventListener('change', (e) => {
+      // 전공이 바뀌면 과목·교수님 목록이 달라지므로 과목 관련 선택은 비운다
+      S.program = e.target.value; S.done.clear(); S.pref.clear(); S.profOff.clear(); S.banned = [];
+      renderDone(); renderPref(); renderProfs(); changed();
+    });
+    $('adm').addEventListener('change', (e) => { S.adm = e.target.value; S.banned = []; renderDone(); renderPref(); renderProfs(); changed(); });
+    $('grade').addEventListener('change', (e) => { S.grade = e.target.value; renderDone(); changed(); });
+    const clamp = (id, v) => Math.max(+$(id).min, Math.min(+$(id).max, Math.round(+v || 0)));
+    for (const id of ['minc', 'maxc', 'mincnt']) {
+      $(id).addEventListener('change', (e) => { S[id] = clamp(id, e.target.value); e.target.value = S[id]; changed(); if (id === 'maxc') renderMeter(); });
+    }
+    document.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => {
+      const [id, d] = b.dataset.step.split(':');
+      S[id] = clamp(id, (+$(id).value || 0) + +d); $(id).value = S[id]; changed();
+    }));
+    $('done-q').addEventListener('input', renderDone);
+    $('done-list').addEventListener('change', (e) => {
+      const c = e.target.dataset.done; if (!c) return;
+      e.target.checked ? S.done.add(c) : S.done.delete(c);
+      $('done-count').textContent = S.done.size ? `${S.done.size}과목 체크` : '없음'; renderPref(); changed();
+    });
+    // 모두 선택: 지금 목록에 보이는 과목을 전부 체크 (검색 중이면 검색된 과목만)
+    $('done-all').addEventListener('click', () => {
+      if (!S.program || !S.adm || !S.grade) return renderDone();
+      document.querySelectorAll('#done-list [data-done]').forEach((x) => S.done.add(x.dataset.done));
+      renderDone(); renderPref(); changed();
+    });
+    $('done-default').addEventListener('click', () => {
+      if (!S.program || !S.adm || !S.grade) return showErr('전공·학번·학년을 먼저 고르세요.');
+      E.autoCompleted(kb, S.program, +S.adm, +S.grade).forEach((c) => S.done.add(c));
+      renderDone(); renderPref(); changed();
+    });
+    $('done-clear').addEventListener('click', () => { S.done.clear(); renderDone(); renderPref(); changed(); });
+    $('offdays').addEventListener('change', (e) => {
+      if (e.target.dataset.off) toggleOffDay(e.target.dataset.off);
+    });
+    // [선호 과목] 메뉴
+    $('cand-q').addEventListener('input', renderPref);
+    $('cand-filters').addEventListener('click', (e) => { const b = e.target.closest('[data-filter]'); if (b) { filter = b.dataset.filter; renderPref(); } });
+    $('pref-list').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pref]'); if (!b) return;
+      const c = b.dataset.pref;
+      S.pref.has(c) ? S.pref.delete(c) : S.pref.add(c);
+      renderPref(); changed();
+    });
+    $('pref-list').addEventListener('mouseover', (e) => { const li = e.target.closest('[data-cand]'); if (li && ghost !== li.dataset.cand) { ghost = li.dataset.cand; renderTT(); } });
+    $('pref-list').addEventListener('mouseleave', () => { if (ghost) { ghost = null; renderTT(); } });
+    // 교수님
+    const onProf = (e) => { const n = e.target.dataset.prof; if (n) { e.target.checked ? S.profOff.delete(n) : S.profOff.add(n); $('prof-count').textContent = S.profOff.size ? `${S.profOff.size}명 제외` : '모두 체크'; changed(); } };
+    $('prof-all').addEventListener('click', () => { S.profOff.clear(); renderProfs(); changed(); });
+    // 모두 해제: 목록에 있는 교수님 전부의 체크를 푼다 (다른 학과 개설 과목 교수님 포함)
+    $('prof-none').addEventListener('click', () => {
+      document.querySelectorAll('#profs [data-prof], #profs-more [data-prof]').forEach((x) => S.profOff.add(x.dataset.prof));
+      renderProfs(); changed();
+    });
+    $('profs').addEventListener('change', onProf); $('profs-more').addEventListener('change', onProf);
+    // 추가 조건
+    $('topics').addEventListener('change', (e) => { if (e.target.dataset.topic) { S.topics[e.target.dataset.topic] = e.target.value; changed(); } });
+    for (const id of ['no1', 'maxcr', 'block3', 'nob2b']) $(id).addEventListener('change', (e) => { S[id] = e.target.checked; changed(); if (id === 'no1') renderTT(); });
+    // 시간표 위에서: 빈 칸 = 제외 시간, 요일 이름 = 공강 요일, × = 이 과목 빼기
+    $('tt').addEventListener('click', (e) => {
+      const day = e.target.closest('[data-day]'); if (day) return toggleOffDay(day.dataset.day);
+      const slot = e.target.closest('[data-slot]');
+      if (slot) { const k = slot.dataset.slot; S.blocked.has(k) ? S.blocked.delete(k) : S.blocked.add(k); renderTT(); changed(); return; }
+      const ban = e.target.closest('[data-ban]'); if (ban) reBan(ban.dataset.ban, true);
+    });
+    $('clear-blocked').addEventListener('click', () => { S.blocked.clear(); renderTT(); changed(); });
+    $('tt-tabs').addEventListener('click', (e) => { const t = e.target.closest('[data-tab]'); if (t) { sel = +t.dataset.tab; renderResult(); } });
+    $('tt-notes').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ban],[data-unban]'); if (!b) return;
+      b.dataset.ban ? reBan(b.dataset.ban, true) : reBan(b.dataset.unban, false);
+    });
+    // 초기화: 실수로 지우지 않도록 두 번 눌러야 한다 (3초 안에 한 번 더)
+    let armTimer = null;
+    document.querySelector('.menu').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-menu]'); if (!b) return;
+      openMenu(b.getAttribute('aria-expanded') === 'true' ? null : b.dataset.menu, true);
+    });
+    document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => openMenu(null)));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && MENUS.some((m) => !$('mp-' + m).hidden)) openMenu(null); });
+    $('reset-form').addEventListener('click', (e) => {
+      const b = e.currentTarget;
+      if (!b.classList.contains('armed')) {
+        b.classList.add('armed'); b.textContent = '모두 초기화'; $('reset-hint').hidden = false;
+        armTimer = setTimeout(() => { b.classList.remove('armed'); b.textContent = '초기화'; $('reset-hint').hidden = true; }, 3000);
+        return;
+      }
+      clearTimeout(armTimer); b.classList.remove('armed'); b.textContent = '초기화'; $('reset-hint').hidden = true;
+      resetAll();
+    });
+    $('f').addEventListener('submit', (e) => { e.preventDefault(); S.banned = []; run(); });
+  }
+
+  // 모든 입력과 결과를 처음 상태로
+  function resetAll() {
+    Object.assign(S, {
+      program: '', adm: '', grade: '', minc: 12, maxc: 18, done: new Set(), offDays: new Set(),
+      pref: new Set(), profOff: new Set(), no1: false, blocked: new Set(), maxcr: false, mincnt: 0,
+      topics: {}, block3: false, nob2b: false, banned: [],
+    });
+    lastResult = null; sel = 0; filter = '전체'; ghost = null;
+    try { localStorage.removeItem(STORE); } catch (e) { /* 무시 */ }
+    $('done-q').value = ''; $('cand-q').value = '';
+    $('tt-tabs').innerHTML = ''; $('tt-notes').innerHTML = ''; $('meter').hidden = true; $('grad-box').hidden = true;
+    $('dirty').hidden = true; showErr(''); openMenu(null);
+    syncForm();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function showErr(msg) { const el = $('err'); el.textContent = msg; el.hidden = !msg; if (msg) el.scrollIntoView({ block: 'nearest' }); }
+
+  function validate() {
+    if (!S.program) return '전공을 고르세요.';
+    if (!S.adm) return '학번을 고르세요.';
+    if (!S.grade) return '학년을 고르세요.';
+    if (!(S.minc >= 0 && S.minc <= 23 && S.maxc >= 0 && S.maxc <= 23)) return '학점은 0~23 사이로 입력하세요.';
+    if (S.minc > S.maxc) return '최소 학점이 최대 학점보다 클 수 없습니다.';
+    return '';
+  }
+
+  function student() {
+    const offSlots = [...S.blocked].map((k) => { const [d, p] = k.split('|'); return [d, +p]; });
+    if (S.no1) E.DAYS.forEach((d) => offSlots.push([d, 1]));
+    const interests = {};
+    for (const [t, v] of Object.entries(S.topics)) if (v === 'like') interests[t] = 0.3; else if (v === 'dislike') interests[t] = -0.2;
+    return E.makeStudent({
+      program: S.program, adm_year: +S.adm, grade: +S.grade, term: TERM, completed: [...S.done],
+      min_credits: S.minc, max_credits: S.maxc, off_days: [...S.offDays], off_slots: offSlots,
+      preferred: [...S.pref], banned: [...S.banned], like_profs: [], avoid_profs: [...S.profOff],
+      prefs: { maximize_credits: S.maxcr, min_counts: S.mincnt ? { '전공선택': S.mincnt } : {}, interests, prefer_block3: S.block3, avoid_back_to_back: S.nob2b },
+    });
+  }
+
+  // ── 실행과 결과 ─────────────────────────────────────────
+  function run() {
+    // 빠진 조건이 상단 메뉴에 있으면 그 메뉴를 열어 준다
+    let msg = validate(), menu = null;
+    if (Array.isArray(msg)) [msg, menu] = msg;
+    if (menu) { showErr(msg); openMenu(menu); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    showErr(msg);
+    if (msg) return;
+    openMenu(null);
+    const st = student();
+    lastResult = { st, r: E.predict(kb, st) }; sel = 0;
+    $('dirty').hidden = true;
+    renderResult();
+    if (window.matchMedia('(max-width: 820px)').matches) $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function reBan(code, add) {
+    if (!lastResult) return;
+    if (add) S.banned.push(code); else S.banned = S.banned.filter((c) => c !== code);
+    const st = student(); lastResult = { st, r: E.predict(kb, st) };
+    sel = Math.min(sel, Math.max(0, lastResult.r.picked.length - 1));
+    $('dirty').hidden = true;
+    renderResult();
+  }
+
+  function colorMap(r) {
+    const m = {}; r.eligible.slice().sort((a, b) => a.code.localeCompare(b.code)).forEach((e, i) => { m[e.code] = COLORS[i % COLORS.length]; });
+    return m;
+  }
+  function currentPlan() { return lastResult && lastResult.r.picked.length ? lastResult.r.picked[sel] : null; }
+
+  // 시간표 (1시간 = --H, 수업은 50분)
+  function renderTT() {
+    const plan = currentPlan(), color = lastResult ? colorMap(lastResult.r) : {};
+    const H = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--H')) || 46;
+    const items = plan ? plan[1].items : [];
+    const ghostSecs = ghost ? secsOf(ghost) : [];
+    const used = items.flatMap(([, s]) => s.meets.flatMap(([, ps]) => ps))
+      .concat(ghostSecs.flatMap((s) => s.meets.flatMap(([, ps]) => ps)), [...S.blocked].map((k) => +k.split('|')[1]));
+    const P = Math.min(E.PERIODS[E.PERIODS.length - 1], Math.max(10, ...used));
+    const blockedSet = new Set(S.blocked); if (S.no1) E.DAYS.forEach((d) => blockedSet.add(d + '|1'));
+    let head = '<div class="tt-head"><div class="corner"></div><div class="days">' +
+      E.DAYS.map((d) => `<button type="button" class="dayhead${S.offDays.has(d) ? ' off' : ''}" data-day="${d}" aria-pressed="${S.offDays.has(d)}" title="${d}요일을 공강 요일로 ${S.offDays.has(d) ? '풀기' : '정하기'}">${d}${S.offDays.has(d) ? ' 공강' : ''}</button>`).join('') + '</div></div>';
+    let times = '';
+    for (let p = 1; p <= P; p++) times += `<span style="top:${(p - 1) * H}px">${8 + p}</span>`;
+    let cols = '';
+    for (const d of E.DAYS) {
+      const off = S.offDays.has(d);
+      let c = '';
+      for (let p = 1; p <= P; p++) {
+        const k = d + '|' + p, b = blockedSet.has(k);
+        c += `<button type="button" class="slot${b ? ' blk' : ''}" style="top:${(p - 1) * H}px;height:${H}px"` +
+          (off || (p === 1 && S.no1) ? ' disabled tabindex="-1"' : ` data-slot="${k}"`) +
+          ` aria-label="${d}요일 ${p}교시 ${b ? '제외 풀기' : '제외'}"></button>`;
+      }
+      for (const [e, s] of items) for (const [dd, ps] of s.meets) if (dd === d) {
+        const top = (ps[0] - 1) * H + 1, h = (ps.length - 1) * H + H * 50 / 60 - 2;
+        c += `<div class="cls${e.preferred ? ' pref' : ''}" style="top:${top}px;height:${h}px;background:${color[e.code]}">` +
+          `<button type="button" class="x" data-ban="${esc(e.code)}" aria-label="${esc(e.course['과목명'])} 빼고 다시 추천">×</button>` +
+          `<b>${esc(e.course['과목명'])}</b><span class="t">${hm(ps[0])}–${hm(ps[ps.length - 1], true)}</span></div>`;
+      }
+      for (const s of ghostSecs) for (const [dd, ps] of s.meets) if (dd === d) {
+        const top = (ps[0] - 1) * H + 1, h = (ps.length - 1) * H + H * 50 / 60 - 2;
+        c += `<div class="ghost" style="top:${top}px;height:${h}px">${esc(s.sec)}분반 ${esc(s.prof)}</div>`;
+      }
+      cols += `<div class="col${off ? ' off' : ''}" style="height:${P * H}px">${c}</div>`;
+    }
+    $('tt').innerHTML = head + `<div class="tt-body"><div class="times" style="height:${P * H}px">${times}</div><div class="cols">${cols}</div></div>`;
+  }
+
+  function renderMeter() {
+    const plan = currentPlan();
+    $('meter').hidden = !plan;
+    if (!plan) return;
+    const cr = plan[1].credits, mx = lastResult.st.max_credits || 1;
+    $('meter-fill').style.width = Math.min(100, (cr / mx) * 100) + '%';
+    $('meter-text').textContent = `${cr} / ${lastResult.st.max_credits}학점`;
+  }
+
+  function renderResult() {
+    const { st, r } = lastResult, color = colorMap(r);
+    $('tt-tabs').innerHTML = r.picked.map(([u, p], i) =>
+      `<button type="button" class="tab" role="tab" data-tab="${i}" aria-selected="${i === sel}">${PLAN_NAMES[i]} · ${p.credits}학점</button>`).join('');
+    renderTT(); renderMeter();
+    const notes = [...r.notices];
+    for (const e of r.eligible) for (const w of e.warn) if (w.endsWith('넣음')) notes.push(`${e.course['과목명']}: ${w}`);
+    let h = notes.map((n) => `<div class="note warn">${esc(n)}</div>`).join('') +
+      (r.relaxed ? `<div class="note warn">이번 학기에 들을 수 있는 과목이 부족해 최소 학점(${st.min_credits}학점)을 채울 수 없습니다. 가능한 최대 학점(${r.relaxed}학점)으로 보여 드립니다.</div>` : '') +
+      (r.truncated ? '<div class="note warn">가능한 조합이 너무 많아 일부만 살펴봤습니다. 학점 범위를 좁히면 더 정확해집니다.</div>' : '') +
+      (S.banned.length ? `<div class="note plain">직접 뺀 과목: ${S.banned.map((c) => `${esc(nameOf(c))} <button type="button" class="link" data-unban="${esc(c)}">다시 넣기</button>`).join(' · ')}</div>` : '');
+    if (!r.picked.length) {
+      h += `<div class="note warn">조건을 모두 지키는 시간표가 없습니다. ${r.maxCredits !== null ? `지금 조건으로는 최대 ${r.maxCredits}학점까지 넣을 수 있습니다. ` : ''}최소 학점을 낮추거나 공강·제외 시간을 줄이거나, 교수님 선택에서 체크를 더 하거나, 전공선택 최소 과목 수를 줄여 보세요.</div>`;
+      $('tt-notes').innerHTML = h + excludedHTML(r);
+      $('grad-box').hidden = true;
+      return;
+    }
+    const [u, p] = r.picked[sel];
+    const nReq = p.items.filter(([e]) => e.course['교과구분'] === '전공필수').length;
+    h += `<div class="note"><b>${PLAN_NAMES[sel]}</b> · 조건을 지키는 조합 중 점수가 ${sel === 0 ? '가장 높은' : sel + 1 + '번째로 높은'} 안<br>` +
+      `총 ${p.credits}학점 (범위 ${r.relaxed || st.min_credits}~${st.max_credits}학점) · 등교 ${u.f.days}일(${u.f.day_list.join('·') || '-'}) · 전공필수 ${nReq}과목 · 연강 ${u.f.b2b}회 · 점수 ${u.u.toFixed(2)}</div>`;
+    h += `<details class="note plain" open><summary>이 안의 과목 ${p.items.length}개</summary><ul class="items">` +
+      p.items.slice().sort((a, b) => b[0].score - a[0].score).map(([e, s]) => itemHTML(e, s, color)).join('') + '</ul></details>';
+    h += excludedHTML(r);
+    $('tt-notes').innerHTML = h;
+    renderGrad(st, r, p);
+  }
+
+  function itemHTML(e, s, color) {
+    // 추천 이유 대신 그 분반의 해시태그(평가·수업 방식 등)를 보여 준다: 개인 사정에 맞는지는 학생이 직접 판단
+    const tags = (s.tags || []).map((t) => `<span class="hash">${esc(t)}</span>`).join('') || '<span class="hash none">해시태그 없음</span>';
+    const why = e.reasons.concat([...new Set(e.warn)].filter((w) => !w.startsWith('과목 정보'))).join(' · ');
+    return `<li class="item"><span class="sw" style="background:${color[e.code]}"></span><div>` +
+      `<b>${esc(e.course['과목명'])}</b> <small>${esc(e.code)}-${esc(s.sec)} · ${esc(s.prof)} · ${esc(s.text)} · ${esc(e.course['교과구분'])} ${e.course['학점']}학점</small>` +
+      `<div class="hashes" title="추천 이유: ${esc(why)}">${tags}</div></div>` +
+      `<button type="button" class="btn" data-ban="${esc(e.code)}" aria-label="${esc(e.course['과목명'])} 빼고 다시 추천">빼기</button></li>`;
+  }
+
+  function renderGrad(st, r, p) {
+    const before = E.gradProgress(kb, st, r.pool), after = E.gradProgress(kb, st, r.pool, p.items.map(([e]) => e.code));
+    const rows = Object.entries(before.reqs).map(([k, need]) => {
+      const a = before.have[k] || 0, b = after.have[k] || 0, gain = b - a;
+      const wa = need ? Math.min(100, (a / need) * 100) : 0, wb = need ? Math.min(100, (b / need) * 100) : 0;
+      return `<div class="req${b >= need ? ' done' : ''}"><div class="req-head"><b>${esc(k)}</b><span>${a}${gain ? ` <span class="gain">+${gain}</span>` : ''} / ${need}학점</span></div>` +
+        `<div class="bar"><span class="have" style="width:${wa}%"></span><span class="plus" style="left:${wa}%;width:${Math.max(0, wb - wa)}%"></span></div></div>`;
+    }).join('');
+    $('grad-list').innerHTML = rows;
+    $('grad-box').hidden = !rows;
+  }
+
+  function excludedHTML(r) {
+    const list = r.excluded.filter(([code]) => offered(code));
+    if (!list.length) return '';
+    return `<details class="note plain exc"><summary>이번 학기에 열리지만 추천 후보에서 빠진 과목 ${list.length}개</summary><ul>` +
+      list.map(([, name, why]) => `<li><b>${esc(name)}</b> — ${esc(why)}</li>`).join('') + '</ul></details>';
+  }
+
+  window.CURT_example = (i) => { applyPreset(i); run(); };
+
+  try {
+    renderStatic(); load(); bind(); syncForm();
+  } catch (err) {
+    try { localStorage.removeItem(STORE); } catch (e) { /* 무시 */ }
+    try { Object.assign(S, { program: '', adm: '', grade: '', done: new Set(), pref: new Set(), profOff: new Set(), offDays: new Set(), blocked: new Set(), topics: {} }); syncForm(); } catch (e) { /* 무시 */ }
+    const el = $('err'); if (el) { el.textContent = '화면을 불러오는 중 문제가 생겨 입력을 처음 상태로 되돌렸습니다. (' + err.message + ')'; el.hidden = false; }
+  }
+})();
+
+</script>
 </body>
 </html>
