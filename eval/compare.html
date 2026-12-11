@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="../">
+<title>추천 성능 평가 도구 (S-CURT)</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { background: #f6f3f4; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 16px; }
+  .panel { background: #fff; border: 1px solid #e3d9dc; border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
+  .panel h2, #result h2, #searchOut h2 { font-size: 1.05rem; color: #8b0029; margin: 18px 0 8px; }
+  #result h2 small, #searchOut h2 small { font-weight: 400; color: #666; font-size: .82rem; margin-left: 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; margin: 8px 0; }
+  .row label { flex-direction: row; align-items: center; gap: 6px; font-weight: 500; font-size: 13px; color: #333; }
+  .wgrid { display: grid; grid-template-columns: repeat(5, minmax(90px, 1fr)); gap: 8px; max-width: 640px; }
+  .wgrid label { flex-direction: column; align-items: flex-start; font-size: 12px; }
+  .wgrid input { width: 100%; box-sizing: border-box; }
+  button.primary { background: #8b0029; color: #fff; border: 0; border-radius: 8px; padding: 8px 16px; font-size: 14px; cursor: pointer; }
+  button.outline { background: #fff; color: #8b0029; border: 1px solid #8b0029; border-radius: 8px; padding: 7px 14px; font-size: 13px; cursor: pointer; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; margin: 6px 0 10px; }
+  th, td { border: 1px solid #e3d9dc; padding: 5px 8px; text-align: left; vertical-align: top; }
+  th { background: #f3e6ea; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .card2 { background: #fff; border: 1px solid #e3d9dc; border-radius: 10px; padding: 10px 12px; }
+  .card2 b { display: block; font-size: 1.5rem; color: #8b0029; }
+  .card2 span { font-size: 12px; color: #555; }
+  .hint { color: #555; font-size: 12.5px; line-height: 1.55; }
+  .note { background: #f1f1f1; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin: 8px 0; }
+  .note.warn { background: #fff3cd; }
+  .bad { color: #b3261e; }
+  small { color: #666; }
+  details.note ul { margin: 6px 0 0 18px; padding: 0; }
+</style>
+</head>
+<body>
+<header class="top" style="background:#8b0029;color:#fff;padding:14px 20px">
+  <h1 style="margin:0;font-size:1.25rem">추천 성능 평가 도구</h1>
+  <div style="font-size:12.5px;opacity:.9">실제 학생의 시간표와 시스템 추천을 비교하고, 가중치를 찾습니다 · 데이터는 이 브라우저 안에서만 처리됩니다</div>
+</header>
+
+<div class="wrap">
+  <!-- app.js 가 기대하는 요소(이 화면에서는 쓰지 않음) -->
+  <div id="load-error" class="note warn" hidden></div>
+  <div id="banner-sample" hidden></div>
+  <div id="data-warn" class="note warn" hidden></div>
+
+  <section class="panel">
+    <h2 style="margin-top:0">1. 학생 데이터</h2>
+    <div class="row">
+      <label><input type="radio" name="src" value="example" checked> 가상 예시(eval/*_example.csv)</label>
+      <label><input type="radio" name="src" value="real"> 실제 데이터(eval/students.csv, eval/student_courses.csv)</label>
+      <label><input type="radio" name="src" value="synthetic"> 합성 데이터(eval/synthetic, 실제 학생 아님)</label>
+      <label><input type="radio" name="src" value="upload"> 파일 선택</label>
+    </div>
+    <div class="row">
+      <label>학생 파일 <input type="file" id="file_students" accept=".csv"></label>
+      <label>선택 과목 파일 <input type="file" id="file_courses" accept=".csv"></label>
+    </div>
+    <h2>2. 가중치 <small>기본값은 app.js의 현재 값입니다. 바꿔서 시험할 수 있습니다.</small></h2>
+    <div class="wgrid">
+      <label>이수구분<input type="number" id="w_core" step="0.05" min="0" max="1"></label>
+      <label>권장 학년<input type="number" id="w_grade" step="0.05" min="0" max="1"></label>
+      <label>졸업요건<input type="number" id="w_grad" step="0.05" min="0" max="1"></label>
+      <label>후속 과목<input type="number" id="w_link" step="0.05" min="0" max="1"></label>
+      <label>장바구니<input type="number" id="w_cart" step="0.05" min="0" max="1"></label>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="useCart"> 학생이 "관심"이라고 한 과목을 장바구니로 넣어 평가(기본은 끔: 실제 사용에서는 장바구니가 비어 있는 경우가 많음)</label>
+    </div>
+    <div class="row"><button class="primary" id="run" type="button">평가 실행</button></div>
+  </section>
+
+  <div id="result"></div>
+
+  <section class="panel" id="actions" hidden>
+    <h2 style="margin-top:0">가중치 찾기와 내려받기</h2>
+    <div class="row">
+      <span>찾을 기준:</span>
+      <label><input type="checkbox" id="a_core" checked> 이수구분</label>
+      <label><input type="checkbox" id="a_grade" checked> 권장 학년</label>
+      <label><input type="checkbox" id="a_grad" checked> 졸업요건</label>
+      <label><input type="checkbox" id="a_link" checked> 후속 과목</label>
+      <label><input type="checkbox" id="a_cart"> 장바구니(보통 끔)</label>
+      <label>단위 <select id="step"><option value="0.1">0.10</option><option value="0.05" selected>0.05</option></select></label>
+    </div>
+    <div class="row">
+      <button class="primary" id="search" type="button">가중치 찾기와 민감도 분석</button>
+      <button class="outline" id="dlCourses" type="button">과목별 결과 CSV</button>
+      <button class="outline" id="dlWeights" type="button">가중치 결과 CSV</button>
+    </div>
+    <div id="searchOut"></div>
+  </section>
+</div>
+
+<script>window.initUI = null;</script>
+<script src="app.js"></script>
+<script src="eval/evaluate.js"></script>
+<script src="eval/engine_index2.js"></script>
+<script src="eval/compare.js"></script>
+</body>
+</html>
